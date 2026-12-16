@@ -5,17 +5,32 @@ PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
 -- ============================================================
--- WALLETS: Dompet / rekening / e-wallet
+-- BANKS: Institusi / penyedia layanan keuangan
+-- ============================================================
+CREATE TABLE IF NOT EXISTS banks (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    icon        TEXT NOT NULL DEFAULT 'account_balance',
+    logo_path   TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- ============================================================
+-- WALLETS: Dompet / kantong dana di dalam bank
 -- ============================================================
 CREATE TABLE IF NOT EXISTS wallets (
     id          TEXT PRIMARY KEY,
+    bank_id     TEXT,
     name        TEXT NOT NULL,
+    description TEXT,
     icon        TEXT NOT NULL DEFAULT 'account_balance_wallet',
     logo_path   TEXT,
     cluster     TEXT NOT NULL CHECK (cluster IN ('liquid', 'savings', 'investment')),
     balance     INTEGER NOT NULL DEFAULT 0,  -- dalam Rupiah (tanpa desimal)
     created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (bank_id) REFERENCES banks(id) ON DELETE SET NULL
 );
 
 -- ============================================================
@@ -42,8 +57,9 @@ CREATE TABLE IF NOT EXISTS transactions (
     amount          INTEGER NOT NULL CHECK (amount > 0),
     category_id     TEXT,
     wallet_id       TEXT NOT NULL,
-    to_wallet_id    TEXT,  -- hanya untuk transfer
-    note            TEXT,
+    to_wallet_id        TEXT,  -- hanya untuk transfer
+    transfer_group_id   TEXT,  -- menghubungkan transfer & biaya admin
+    note                TEXT,
     created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,
     FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON DELETE RESTRICT,

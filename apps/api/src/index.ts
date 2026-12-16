@@ -4,6 +4,7 @@ import { initializeDatabase } from './db/connection.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 // Route imports
+import banksRouter from './routes/banks.js';
 import walletsRouter from './routes/wallets.js';
 import categoriesRouter from './routes/categories.js';
 import transactionsRouter from './routes/transactions.js';
@@ -31,6 +32,7 @@ initializeDatabase();
 // ──────────────────────────────────────────
 // API Routes
 // ──────────────────────────────────────────
+app.use('/api/banks', banksRouter);
 app.use('/api/wallets', walletsRouter);
 app.use('/api/categories', categoriesRouter);
 app.use('/api/transactions', transactionsRouter);

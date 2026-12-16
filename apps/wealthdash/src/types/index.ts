@@ -2,10 +2,26 @@
 // Shared TypeScript types for WealthDash frontend ↔ backend
 // ============================================================
 
-// ── Wallets ──────────────────────────────────────────────────
-export interface Wallet {
+// ── Banks & Wallets ──────────────────────────────────────────
+export interface Bank {
   id: string;
   name: string;
+  icon: string;
+  logo_path: string | null;
+  wallet_count?: number;
+  total_balance?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Wallet {
+  id: string;
+  bank_id?: string | null;
+  bank_name?: string | null;
+  bank_icon?: string | null;
+  bank_logo_path?: string | null;
+  name: string;
+  description?: string | null;
   icon: string;
   logo_path: string | null;
   cluster: 'liquid' | 'savings' | 'investment';
@@ -56,7 +72,10 @@ export interface Transaction {
   category_icon?: string;
   category_logo_path?: string | null;
   wallet_name?: string;
+  wallet_bank_name?: string | null;
   to_wallet_name?: string;
+  to_wallet_bank_name?: string | null;
+  transfer_group_id?: string | null;
 }
 
 export interface TransactionPagination {

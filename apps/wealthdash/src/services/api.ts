@@ -1,5 +1,6 @@
 import type {
   ApiResponse,
+  Bank,
   WalletsResponse,
   Wallet,
   CategoriesResponse,
@@ -44,12 +45,25 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
 }
 
 // ============================================================
+// Banks
+// ============================================================
+export const banksApi = {
+  list: () => request<Bank[]>('/banks'),
+  create: (data: Partial<Bank>) =>
+    request<Bank>('/banks', { method: 'POST', body: JSON.stringify(data) }),
+  update: (id: string, data: Partial<Bank>) =>
+    request<Bank>(`/banks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  delete: (id: string) =>
+    request<null>(`/banks/${id}`, { method: 'DELETE' }),
+};
+
+// ============================================================
 // Wallets
 // ============================================================
 export const walletsApi = {
   list: () => request<WalletsResponse>('/wallets'),
   get: (id: string) => request<Wallet>(`/wallets/${id}`),
-  create: (data: Partial<Wallet>) =>
+  create: (data: Partial<Wallet> & { bank_name?: string }) =>
     request<Wallet>('/wallets', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: string, data: Partial<Wallet>) =>
     request<Wallet>(`/wallets/${id}`, { method: 'PUT', body: JSON.stringify(data) }),

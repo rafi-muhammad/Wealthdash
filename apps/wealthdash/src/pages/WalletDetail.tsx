@@ -95,9 +95,9 @@ const WalletDetail = ({ walletId, onBack, onOpenTransaction, onEditTransaction }
 
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm">
           <div className="flex items-center gap-4">
-            {wallet.logo_path ? (
+            {(wallet.logo_path || wallet.bank_logo_path) ? (
               <div className="w-14 h-14 rounded-2xl border border-outline-variant/30 overflow-hidden bg-white shadow-sm flex items-center justify-center p-1.5 shrink-0">
-                <img src={wallet.logo_path} alt={wallet.name} className="w-full h-full object-contain" />
+                <img src={wallet.logo_path || wallet.bank_logo_path || ''} alt={wallet.name} className="w-full h-full object-contain" />
               </div>
             ) : (
               <div className={`w-14 h-14 rounded-2xl flex items-center justify-center ${iconClasses} shrink-0 shadow-sm`}>

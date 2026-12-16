@@ -57,11 +57,15 @@ router.get('/', (req, res) => {
     SELECT t.*, 
       c.name as category_name, c.icon as category_icon, c.logo_path as category_logo_path,
       w.name as wallet_name,
-      tw.name as to_wallet_name
+      wb.name as wallet_bank_name,
+      tw.name as to_wallet_name,
+      twb.name as to_wallet_bank_name
     FROM transactions t
     LEFT JOIN categories c ON t.category_id = c.id
     LEFT JOIN wallets w ON t.wallet_id = w.id
+    LEFT JOIN banks wb ON w.bank_id = wb.id
     LEFT JOIN wallets tw ON t.to_wallet_id = tw.id
+    LEFT JOIN banks twb ON tw.bank_id = twb.id
     ${whereSQL}
     ORDER BY t.date DESC, t.created_at DESC
     LIMIT ? OFFSET ?
@@ -84,11 +88,15 @@ router.get('/recent', (_req, res) => {
     SELECT t.*, 
       c.name as category_name, c.icon as category_icon, c.logo_path as category_logo_path,
       w.name as wallet_name,
-      tw.name as to_wallet_name
+      wb.name as wallet_bank_name,
+      tw.name as to_wallet_name,
+      twb.name as to_wallet_bank_name
     FROM transactions t
     LEFT JOIN categories c ON t.category_id = c.id
     LEFT JOIN wallets w ON t.wallet_id = w.id
+    LEFT JOIN banks wb ON w.bank_id = wb.id
     LEFT JOIN wallets tw ON t.to_wallet_id = tw.id
+    LEFT JOIN banks twb ON tw.bank_id = twb.id
     ORDER BY t.date DESC, t.created_at DESC
     LIMIT 5
   `).all();
@@ -98,7 +106,7 @@ router.get('/recent', (_req, res) => {
 
 // POST /api/transactions — Create transaction
 router.post('/', (req, res) => {
-  const { date, type, amount, category_id, wallet_id, to_wallet_id, note } = req.body;
+  const { date, type, amount, category_id, wallet_id, to_wallet_id, note, fee } = req.body;
 
   if (!date || !type || !amount || !wallet_id) {
     res.status(400).json(errorResponse('date, type, amount, and wallet_id are required'));
@@ -128,7 +136,15 @@ router.post('/', (req, res) => {
   }
 
   const parsedAmount = safeInt(amount);
-  if ((type === 'transfer' || type === 'expense') && wallet.balance < parsedAmount) {
+  const parsedFee = type === 'transfer' ? Math.max(0, safeInt(fee, 0)) : 0;
+  const totalDeduction = parsedAmount + parsedFee;
+
+  if (parsedAmount <= 0) {
+    res.status(400).json(errorResponse('Jumlah transaksi harus lebih besar dari nol'));
+    return;
+  }
+
+  if ((type === 'transfer' || type === 'expense') && wallet.balance < totalDeduction) {
     res.status(400).json(errorResponse('Saldo dompet tidak mencukupi'));
     return;
   }
@@ -142,13 +158,24 @@ router.post('/', (req, res) => {
   }
 
   const id = generateId();
+  const transferGroupId = type === 'transfer' ? generateId() : null;
 
   // Use a transaction (database transaction) to ensure atomicity
   const insertTx = db.transaction(() => {
     db.prepare(`
-      INSERT INTO transactions (id, date, type, amount, category_id, wallet_id, to_wallet_id, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, date, type, safeInt(amount), category_id || null, wallet_id, to_wallet_id || null, note || null);
+      INSERT INTO transactions (id, date, type, amount, category_id, wallet_id, to_wallet_id, transfer_group_id, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, date, type, parsedAmount, category_id || null, wallet_id, to_wallet_id || null, transferGroupId, note || null);
+
+    // If transfer has an admin fee, record it as a separate expense on source wallet
+    if (type === 'transfer' && parsedFee > 0) {
+      const feeId = generateId();
+      const feeNote = note ? `Biaya admin transfer (${note})` : 'Biaya admin transfer';
+      db.prepare(`
+        INSERT INTO transactions (id, date, type, amount, category_id, wallet_id, to_wallet_id, transfer_group_id, note)
+        VALUES (?, ?, 'expense', ?, NULL, ?, NULL, ?, ?)
+      `).run(feeId, date, parsedFee, wallet_id, transferGroupId, feeNote);
+    }
 
     // Recalculate affected wallet(s)
     recalculateWalletBalance(wallet_id);

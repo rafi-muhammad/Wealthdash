@@ -53,7 +53,7 @@ const TransactionFullTable = ({ transactions, pagination, onEdit, onDelete, onPa
                   </td>
                   <td className="px-6 py-4 font-medium">{tx.note || '-'}</td>
                   <td className="px-6 py-4">
-                    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-surface-container text-on-surface-variant text-xs">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-container text-on-surface-variant text-xs whitespace-nowrap">
                       {tx.category_logo_path ? (
                         <img src={tx.category_logo_path} alt={tx.category_name || ''} className="w-4 h-4 rounded object-cover shrink-0" />
                       ) : (
@@ -64,7 +64,7 @@ const TransactionFullTable = ({ transactions, pagination, onEdit, onDelete, onPa
                       {tx.category_name || tx.type}
                     </span>
                   </td>
-                  <td className="px-6 py-4 text-on-surface-variant">{walletLabel}</td>
+                  <td className="px-6 py-4 text-on-surface-variant whitespace-nowrap">{walletLabel}</td>
                   <td className={`px-6 py-4 text-right font-data-md text-data-md ${amountColor}`}>{amountPrefix}{formatRp(tx.amount)}</td>
                   <td className="px-6 py-4 text-center">
                     <div className="flex items-center justify-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">

@@ -1,18 +1,24 @@
 import { useState, useEffect } from 'react';
 import ModalOverlay from './ModalOverlay';
 import { formatNumberString, parseNumberString } from '../../hooks/useApi';
+import type { Bank } from '../../types';
 
 interface WalletFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editMode?: boolean;
   initialData?: any;
+  banks?: Bank[];
+  defaultBankId?: string | null;
   onSave?: (data: any) => void;
   onDelete?: () => void;
 }
 
-const WalletFormModal = ({ isOpen, onClose, editMode = false, initialData, onSave, onDelete }: WalletFormModalProps) => {
+const WalletFormModal = ({ isOpen, onClose, editMode = false, initialData, banks = [], defaultBankId, onSave, onDelete }: WalletFormModalProps) => {
+  const [bankId, setBankId] = useState<string>('');
+  const [newBankName, setNewBankName] = useState<string>('');
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const [icon, setIcon] = useState('account_balance_wallet');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [cluster, setCluster] = useState('liquid');
@@ -29,19 +35,26 @@ const WalletFormModal = ({ isOpen, onClose, editMode = false, initialData, onSav
 
   useEffect(() => {
     if (editMode && initialData) {
+      setBankId(initialData.bank_id || '');
+      setNewBankName('');
       setName(initialData.name || '');
+      setDescription(initialData.description || '');
       setIcon(initialData.icon || 'account_balance_wallet');
       setLogoUrl(initialData.logo_path || null);
       setCluster(initialData.cluster || 'liquid');
       setBalance(String(initialData.balance || ''));
     } else {
+      setBankId(defaultBankId || (banks.length > 0 ? banks[0].id : '__new__'));
+      setNewBankName('');
       setName('');
+      setDescription('');
       setIcon('account_balance_wallet');
       setLogoUrl(null);
       setCluster('liquid');
       setBalance('');
     }
-  }, [editMode, initialData, isOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editMode, initialData, isOpen, defaultBankId]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -77,8 +90,15 @@ const WalletFormModal = ({ isOpen, onClose, editMode = false, initialData, onSav
       alert('Nama dompet harus diisi');
       return;
     }
+    if (bankId === '__new__' && !newBankName.trim()) {
+      alert('Nama bank baru harus diisi');
+      return;
+    }
     onSave?.({
+      bank_id: bankId && bankId !== '__new__' ? bankId : undefined,
+      bank_name: bankId === '__new__' ? newBankName.trim() : undefined,
       name: name.trim(),
+      description: description.trim() || null,
       icon,
       logo_path: logoUrl,
       cluster,
@@ -89,14 +109,50 @@ const WalletFormModal = ({ isOpen, onClose, editMode = false, initialData, onSav
   return (
     <ModalOverlay isOpen={isOpen} onClose={onClose} title={editMode ? "Edit Dompet" : "Tambah Dompet"} width="max-w-md">
       <div className="flex flex-col gap-5">
+        {/* Bank Selector */}
+        <div>
+          <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Bank / Institusi</label>
+          <select
+            value={bankId}
+            onChange={(e) => setBankId(e.target.value)}
+            className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md"
+          >
+            {banks.map(b => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+            <option value="__new__">+ Tambah Bank Baru</option>
+          </select>
+          {bankId === '__new__' && (
+            <input
+              type="text"
+              placeholder="Nama bank baru (misal: Bank Jago, SeaBank, BCA)"
+              value={newBankName}
+              onChange={(e) => setNewBankName(e.target.value)}
+              className="mt-2 w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md"
+            />
+          )}
+        </div>
+
         {/* Name Field */}
         <div>
-          <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Nama Dompet</label>
+          <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Nama Dompet / Kantong</label>
           <input 
             type="text" 
-            placeholder="Contoh: GoPay, BCA, Dompet Fisik"
+            placeholder="Contoh: Kantong Utama, Dana Darurat"
             value={name}
             onChange={(e) => setName(e.target.value)}
+            className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md"
+          />
+        </div>
+
+        {/* Description Field */}
+        <div>
+          <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Deskripsi / Tujuan (Opsional)</label>
+          <input
+            type="text"
+            placeholder="Contoh: Dana kebutuhan bulanan"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md"
           />
         </div>

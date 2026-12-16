@@ -16,9 +16,13 @@ const Sidebar = ({ activeTab, setActiveTab }: SidebarProps) => {
 
   return (
     <aside className="hidden md:flex flex-col fixed left-0 top-0 h-full w-[280px] bg-primary-container dark:bg-surface-container-lowest z-50 overflow-y-auto py-6 shadow-sm border-r border-outline-variant/20">
-      <div className="px-6 mb-8">
-        <div className="font-headline-md text-headline-md font-black text-on-primary">WealthDash</div>
-        <div className="font-body-sm text-body-sm text-on-primary-container mt-1">Wealth Management</div>
+      <div className="px-6 mb-8 flex flex-col items-start">
+        <img 
+          src="/logo-sidebar.png" 
+          alt="WealthDash" 
+          className="h-10 w-auto object-contain mb-1.5" 
+        />
+        <div className="font-body-sm text-[12px] text-on-primary-container tracking-wide font-medium">Personal Wealth & Finance</div>
       </div>
       <nav className="flex-1 flex flex-col gap-2 px-2 font-label-caps text-label-caps">
         {navItems.map((item) => {

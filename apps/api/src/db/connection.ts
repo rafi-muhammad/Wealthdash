@@ -79,6 +79,54 @@ export function initializeDatabase(): void {
   } catch (migrationErr) {
     console.error('Migration error for stock_holdings:', migrationErr);
   }
+
+  // Auto-migrate: banks, wallets.bank_id, wallets.description, transactions.transfer_group_id
+  try {
+    const walletCols = db.prepare(`PRAGMA table_info(wallets)`).all() as { name: string }[];
+    const walletColNames = new Set(walletCols.map(c => c.name));
+
+    if (!walletColNames.has('bank_id')) {
+      db.exec(`ALTER TABLE wallets ADD COLUMN bank_id TEXT REFERENCES banks(id) ON DELETE SET NULL`);
+    }
+    if (!walletColNames.has('description')) {
+      db.exec(`ALTER TABLE wallets ADD COLUMN description TEXT`);
+    }
+
+    const txCols = db.prepare(`PRAGMA table_info(transactions)`).all() as { name: string }[];
+    const txColNames = new Set(txCols.map(c => c.name));
+    if (!txColNames.has('transfer_group_id')) {
+      db.exec(`ALTER TABLE transactions ADD COLUMN transfer_group_id TEXT`);
+    }
+
+    // Link any existing wallets without bank_id to a corresponding bank
+    const orphanWallets = db.prepare(`SELECT id, name, icon, logo_path FROM wallets WHERE bank_id IS NULL`).all() as {
+      id: string;
+      name: string;
+      icon: string;
+      logo_path: string | null;
+    }[];
+
+    if (orphanWallets.length > 0) {
+      const migrateWalletsToBanks = db.transaction(() => {
+        for (const w of orphanWallets) {
+          let bank = db.prepare(`SELECT id FROM banks WHERE LOWER(name) = LOWER(?)`).get(w.name) as { id: string } | undefined;
+          if (!bank) {
+            const bankId = `bank-${w.id}`;
+            db.prepare(`
+              INSERT INTO banks (id, name, icon, logo_path)
+              VALUES (?, ?, ?, ?)
+            `).run(bankId, w.name, w.icon || 'account_balance', w.logo_path || null);
+            bank = { id: bankId };
+          }
+          db.prepare(`UPDATE wallets SET bank_id = ? WHERE id = ?`).run(bank.id, w.id);
+        }
+      });
+      migrateWalletsToBanks();
+      console.log(`✅ Migrated ${orphanWallets.length} existing wallets to banks`);
+    }
+  } catch (bankMigrationErr) {
+    console.error('Migration error for banks/wallets:', bankMigrationErr);
+  }
 }
 
 export default db;
