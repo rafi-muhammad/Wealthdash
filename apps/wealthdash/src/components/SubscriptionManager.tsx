@@ -175,6 +175,53 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
   const [memberName, setMemberName] = useState('');
   const [memberSelf, setMemberSelf] = useState(false);
   const [memberCustom, setMemberCustom] = useState('');
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [editMemberName, setEditMemberName] = useState('');
+  const [editMemberSelf, setEditMemberSelf] = useState(false);
+  const [editMemberCustom, setEditMemberCustom] = useState('');
+
+  const refreshMemberSub = async (subId: string) => {
+    try {
+      const list = await subscriptionsApi.list();
+      const updated = (list || []).find((s: any) => s.id === subId);
+      if (updated) setMemberSub(updated);
+    } catch {
+      // abaikan; daftar utama tetap diperbarui lewat refetchSubs
+    }
+  };
+
+  const startEditMember = (m: any) => {
+    setEditingMemberId(m.id);
+    setEditMemberName(m.name || '');
+    setEditMemberSelf(!!m.is_self);
+    setEditMemberCustom(m.custom_amount ? String(m.custom_amount) : '');
+  };
+
+  const cancelEditMember = () => {
+    setEditingMemberId(null);
+    setEditMemberName('');
+    setEditMemberSelf(false);
+    setEditMemberCustom('');
+  };
+
+  const handleSaveMember = async (m: any) => {
+    if (!memberSub) return;
+    if (!editMemberName.trim()) {
+      alert('Nama anggota wajib diisi.');
+      return;
+    }
+    try {
+      await subscriptionsApi.updateMember(memberSub.id, m.id, {
+        name: editMemberName.trim(),
+        is_self: editMemberSelf,
+        custom_amount: editMemberCustom ? parseNumberString(editMemberCustom) : null,
+      });
+      cancelEditMember();
+      await Promise.all([refetchSubs(), refetchPeople(), refreshMemberSub(memberSub.id)]);
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
 
   const handleAddMember = async () => {
     if (!memberSub || !memberName.trim()) return;
@@ -187,8 +234,7 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
       setMemberName('');
       setMemberSelf(false);
       setMemberCustom('');
-      await refetchSubs();
-      refetchPeople();
+      await Promise.all([refetchSubs(), refetchPeople(), refreshMemberSub(memberSub.id)]);
     } catch (err: any) {
       alert(err.message);
     }
@@ -199,7 +245,8 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
     if (!confirm(`Hapus ${member.name} dari periode berikutnya? Periode yang sudah dibuat tidak berubah.`)) return;
     try {
       await subscriptionsApi.removeMember(memberSub.id, member.id);
-      await refetchSubs();
+      if (editingMemberId === member.id) cancelEditMember();
+      await Promise.all([refetchSubs(), refreshMemberSub(memberSub.id)]);
     } catch (err: any) {
       alert(err.message);
     }
@@ -524,15 +571,55 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
               {(memberSub.members || []).map((m: any) => (
-                <div key={m.id} className="flex items-center justify-between gap-2 bg-surface-container-low rounded-lg px-3 py-2 text-sm">
-                  <span className="text-on-surface">
-                    {m.name}{m.is_self ? ' (Saya)' : ''}
-                    {m.custom_amount ? <span className="text-xs text-on-surface-variant"> • {formatRp(m.custom_amount)}</span> : null}
-                  </span>
-                  <button onClick={() => handleRemoveMember(m)} className="p-1 text-on-surface-variant hover:text-error" title="Hapus anggota">
-                    <span className="material-symbols-outlined text-[18px]">delete</span>
-                  </button>
-                </div>
+                editingMemberId === m.id ? (
+                  <div key={m.id} className="flex flex-col gap-2 bg-surface-container-low rounded-lg px-3 py-2.5">
+                    <input
+                      type="text"
+                      list="people-list-sub"
+                      placeholder="Nama anggota"
+                      value={editMemberName}
+                      onChange={e => setEditMemberName(e.target.value)}
+                      className={inputClass}
+                    />
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-2 text-xs text-on-surface shrink-0">
+                        <input type="checkbox" checked={editMemberSelf} onChange={e => setEditMemberSelf(e.target.checked)} />
+                        Ini saya
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Nominal khusus (opsional)"
+                        value={editMemberCustom ? formatNumberString(editMemberCustom) : ''}
+                        onChange={e => setEditMemberCustom(e.target.value.replace(/\D/g, ''))}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button onClick={cancelEditMember} className="px-3 py-1.5 rounded-lg border border-outline-variant text-[12px] text-on-surface hover:bg-surface-container">
+                        Batal
+                      </button>
+                      <button onClick={() => handleSaveMember(m)} className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary text-[12px] font-medium hover:opacity-90">
+                        Simpan
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div key={m.id} className="flex items-center justify-between gap-2 bg-surface-container-low rounded-lg px-3 py-2 text-sm">
+                    <span className="text-on-surface min-w-0 break-words">
+                      {m.name}{m.is_self ? ' (Saya)' : ''}
+                      {m.custom_amount ? <span className="text-xs text-on-surface-variant"> • {formatRp(m.custom_amount)}</span> : null}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button onClick={() => startEditMember(m)} className="p-1 text-on-surface-variant hover:text-secondary" title="Edit anggota">
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                      </button>
+                      <button onClick={() => handleRemoveMember(m)} className="p-1 text-on-surface-variant hover:text-error" title="Hapus anggota">
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
+                    </div>
+                  </div>
+                )
               ))}
               {(memberSub.members || []).length === 0 && <p className="text-xs text-on-surface-variant">Belum ada anggota aktif.</p>}
             </div>
