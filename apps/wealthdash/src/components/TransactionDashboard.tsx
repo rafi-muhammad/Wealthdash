@@ -109,7 +109,7 @@ const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
         <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-5 shadow-sm flex flex-col min-h-[360px]">
           <div className="flex items-center justify-between gap-2 mb-2">
             <h4 className="font-label-caps text-label-caps text-on-surface-variant uppercase">Keluar Masuk Uang per Bulan</h4>
-            <span className="text-[11px] text-on-surface-variant">Pemasukan (kiri) • Pengeluaran (kanan)</span>
+            <span className="text-[11px] text-on-surface-variant">Pemasukan vs Pengeluaran</span>
           </div>
           <div className="flex-1 w-full min-h-[260px]">
             {cashData.length > 0 ? (
@@ -117,26 +117,15 @@ const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
                 <LineChart data={cashData} margin={{ top: 10, right: 0, left: -20, bottom: 5 }}>
                   <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} dy={8} />
                   <YAxis
-                    yAxisId="income"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fontSize: 11, fill: '#0284c7' }}
-                    tickFormatter={yAxisFormatter}
-                    domain={[0, 'auto']}
-                  />
-                  <YAxis
-                    yAxisId="expense"
-                    orientation="right"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 11, fill: '#f87171' }}
+                    tick={{ fontSize: 11, fill: '#64748b' }}
                     tickFormatter={yAxisFormatter}
                     domain={[0, 'auto']}
                   />
                   <Tooltip content={<CashTooltip />} />
                   <Legend verticalAlign="bottom" height={32} iconType="circle" wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
                   <Line
-                    yAxisId="income"
                     type="monotone"
                     dataKey="Pemasukan"
                     stroke="#0284c7"
@@ -146,7 +135,6 @@ const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
                     isAnimationActive={false}
                   />
                   <Line
-                    yAxisId="expense"
                     type="monotone"
                     dataKey="Pengeluaran"
                     stroke="#f87171"

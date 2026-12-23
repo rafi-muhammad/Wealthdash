@@ -168,19 +168,9 @@ const CashFlowChart = () => {
                 dy={10}
               />
               <YAxis 
-                yAxisId="income"
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 11, fill: '#0284c7' }}
-                tickFormatter={yAxisFormatter}
-                domain={[0, 'auto']}
-              />
-              <YAxis 
-                yAxisId="expense"
-                orientation="right"
-                axisLine={false} 
-                tickLine={false} 
-                tick={{ fontSize: 11, fill: '#f87171' }}
+                tick={{ fontSize: 11, fill: '#64748b' }}
                 tickFormatter={yAxisFormatter}
                 domain={[0, 'auto']}
               />
@@ -192,7 +182,6 @@ const CashFlowChart = () => {
                 wrapperStyle={{ fontSize: '13px', paddingTop: '10px' }}
               />
               <Line 
-                yAxisId="income"
                 type="monotone" 
                 dataKey="Income" 
                 stroke="#0284c7" 
@@ -202,7 +191,6 @@ const CashFlowChart = () => {
                 isAnimationActive={false}
               />
               <Line 
-                yAxisId="expense"
                 type="monotone" 
                 dataKey="Expenses" 
                 stroke="#f87171" 
