@@ -249,9 +249,9 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
   );
 
   return (
-    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop max-w-container-max-width mx-auto w-full flex flex-col gap-6 mb-20 md:mb-0">
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
+    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop w-full flex flex-col gap-6 mb-20 md:mb-0">
+      <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0">
+        <div className="min-w-0">
           <h2 className="font-display-lg-mobile md:font-display-lg text-display-lg-mobile md:text-display-lg text-on-surface">Anggaran & Rencana</h2>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
             <p className="font-body-md text-body-md text-on-surface-variant">
@@ -265,17 +265,17 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
             )}
           </div>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3 w-full sm:w-auto sm:shrink-0">
           <button
             onClick={() => handleOpenForm('wishlist')}
-            className="flex items-center gap-2 bg-surface-container border border-outline-variant text-on-surface px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-surface-container-high transition-colors shadow-sm"
+            className="flex items-center justify-center gap-2 whitespace-nowrap bg-surface-container border border-outline-variant text-on-surface px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-surface-container-high transition-colors shadow-sm flex-1 sm:flex-initial"
           >
             <span className="material-symbols-outlined text-[18px]">add_task</span>
             Wishlist Baru
           </button>
           <button
             onClick={() => handleOpenForm('bill')}
-            className="flex items-center gap-2 bg-secondary text-on-secondary px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-secondary-container hover:text-on-secondary-container transition-colors shadow-sm"
+            className="flex items-center justify-center gap-2 whitespace-nowrap bg-secondary text-on-secondary px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-secondary-container hover:text-on-secondary-container transition-colors shadow-sm flex-1 sm:flex-initial"
           >
             <span className="material-symbols-outlined text-[18px]">add_circle</span>
             Tagihan Baru
@@ -284,7 +284,7 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
       </header>
 
       {/* Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex gap-2 overflow-x-auto pb-1 shrink-0">
         {tabs.map(t => (
           <button
             key={t.id}
@@ -304,7 +304,7 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
       {activeTab === 'ringkasan' && (
         <div className="flex flex-col gap-6">
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 min-[1440px]:grid-cols-4 gap-4">
             <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Total Tagihan Bulan Ini</span>
@@ -355,9 +355,9 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
           </div>
 
           {/* Composition + Progress */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col">
-              <div className="flex items-center justify-between mb-2">
+          <div className="grid grid-cols-1 lg:grid-cols-2 min-[1440px]:grid-cols-3 gap-6">
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-2">
                 <h3 className="font-title-md text-base font-semibold text-on-surface">Komposisi Rencana Bulanan</h3>
                 <button onClick={() => setActiveTab('anggaran')} className="text-secondary text-xs font-medium hover:underline flex items-center gap-1">
                   Rincian <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
@@ -413,8 +413,8 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
               )}
             </div>
 
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col">
-              <div className="flex items-center justify-between mb-4">
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-4">
                 <h3 className="font-title-md text-base font-semibold text-on-surface">Tagihan Belum Dibayar</h3>
                 <span className="bg-error/10 text-error font-data-sm px-2 py-0.5 rounded-md text-[11px]">{unpaidBills.length} item</span>
               </div>
@@ -429,14 +429,14 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
                     <div className="text-[11px] font-label-caps text-on-surface-variant uppercase">Jatuh Tempo Terdekat</div>
                   )}
                   {upcomingBills.map((b: any) => (
-                    <div key={b.id} className="flex items-center justify-between gap-3 bg-surface-container-low rounded-xl px-3 py-2.5">
-                      <div className="min-w-0">
+                    <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 bg-surface-container-low rounded-xl px-3 py-2.5">
+                      <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-on-surface truncate">{b.name}</p>
                         <p className={`text-[11px] ${b.due_date < today ? 'text-error' : 'text-on-surface-variant'}`}>
                           Tempo {b.due_date}{b.due_date < today ? ' • Terlambat' : ''}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 ml-auto">
                         <span className="text-sm font-semibold text-on-surface">{formatRp(b.estimate)}</span>
                         <button
                           onClick={() => handleToggleStatus(b)}
@@ -459,8 +459,8 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
               )}
             </div>
 
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col">
-              <div className="flex items-center justify-between mb-4">
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col min-w-0 lg:col-span-2 min-[1440px]:col-span-1">
+              <div className="flex items-center justify-between gap-2 mb-4">
                 <h3 className="font-title-md text-base font-semibold text-on-surface">Jadwal Terdekat</h3>
                 {canPaylater && (
                   <button onClick={() => setActiveTab('cicilan')} className="text-secondary text-xs font-medium hover:underline flex items-center gap-1">
@@ -542,7 +542,7 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
       )}
 
       {activeTab === 'anggaran' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
           {/* SECTION 1: Pengeluaran Wajib */}
           <section className="flex flex-col gap-4">
             <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
