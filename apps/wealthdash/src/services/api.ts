@@ -21,6 +21,7 @@ import type {
   HoldingsResponse,
   StockHolding,
   AppSettings,
+  FinancialOverview,
 } from '../types/index';
 
 // ============================================================
@@ -162,6 +163,7 @@ export const analyticsApi = {
   },
   assetAllocation: () => request<AssetAllocationResponse>('/analytics/asset-allocation'),
   savingsRate: (months = 6) => request<SavingsRatePoint[]>(`/analytics/savings-rate?months=${months}`),
+  financialOverview: (months = 6) => request<FinancialOverview>(`/analytics/financial-overview?months=${months}`),
 };
 
 // ============================================================

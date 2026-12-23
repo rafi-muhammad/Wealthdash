@@ -3,10 +3,11 @@ import { analyticsApi } from '../services/api';
 
 interface SavingsRateChartProps {
   refreshTrigger?: number;
+  months?: number;
 }
 
-const SavingsRateChart = ({ refreshTrigger = 0 }: SavingsRateChartProps) => {
-  const { data: savingsRate } = useApi(() => analyticsApi.savingsRate(6), [refreshTrigger]);
+const SavingsRateChart = ({ refreshTrigger = 0, months = 6 }: SavingsRateChartProps) => {
+  const { data: savingsRate } = useApi(() => analyticsApi.savingsRate(months), [refreshTrigger, months]);
 
   const formatMonth = (period: string) => {
     const [, m] = period.split('-');

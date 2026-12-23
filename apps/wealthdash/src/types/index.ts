@@ -155,6 +155,109 @@ export interface SavingsRatePoint {
   rate: string;
 }
 
+// ── Financial Overview (Analitik Terpadu) ───────────────────
+export interface FinancialOverviewFactor {
+  key: string;
+  label: string;
+  value: string;
+  score: number;
+  maxScore: number;
+  status: 'good' | 'fair' | 'poor';
+  advice: string;
+}
+
+export interface FinancialOverviewInsight {
+  tone: 'positive' | 'warning' | 'neutral';
+  icon: string;
+  title: string;
+  description: string;
+}
+
+export interface FinancialOverviewRange {
+  income: number;
+  expense: number;
+  net: number;
+  savingsRate: number;
+  incomeCount?: number;
+  expenseCount?: number;
+}
+
+export interface FinancialOverviewCategory {
+  name: string;
+  total: number;
+  count: number;
+  share: number;
+  icon: string;
+  logo_path: string | null;
+}
+
+export interface FinancialOverview {
+  months: number;
+  range: { start: string; end: string; elapsedDays: number; label: string };
+  netWorth: {
+    totalAssets: number;
+    totalLiabilities: number;
+    netWorth: number;
+    liquidAssets: number;
+    emergencyFund: number;
+    emergencyFundMonths: number;
+    productiveAssets: number;
+    productiveRatio: number;
+    assets: { key: string; label: string; value: number; share: number }[];
+  };
+  health: {
+    score: number;
+    grade: string;
+    label: string;
+    summary: string;
+    factors: FinancialOverviewFactor[];
+  };
+  comparison: {
+    current: FinancialOverviewRange;
+    previous: FinancialOverviewRange;
+    changes: { incomePct: number; expensePct: number; netPct: number; savingsRateDelta: number };
+  };
+  trend: { period: string; income: number; expense: number; net: number; savingsRate: number; cumulativeNet: number }[];
+  incomeByCategory: FinancialOverviewCategory[];
+  expenseByCategory: FinancialOverviewCategory[];
+  categoryMovers: { name: string; current: number; previous: number; change: number; changePct: number; movement: string }[];
+  expenseByWallet: { name: string; bank_name: string; cluster: string; total: number; count: number; share: number }[];
+  expenseByCluster: { cluster: string; label: string; total: number; share: number }[];
+  weekdaySpending: { name: string; short: string; total: number; count: number }[];
+  dailyBurn: { avgPerDay: number; activeDays: number; elapsedDays: number; highestDay: { date: string; amount: number } | null };
+  projection: { month: string; daysInMonth: number; dayOfMonth: number; projectedExpense: number; projectedIncome: number };
+  topExpenses: { date: string; amount: number; note: string | null; category: string; category_icon: string | null; wallet_name: string; bank_name: string }[];
+  subscriptions: { count: number; monthlyTotal: number; yearlyTotal: number; items: { name: string; price: number; billingCycle: string; monthlyEquivalent: number }[] };
+  budgets: {
+    period: string;
+    billTotal: number;
+    billDone: number;
+    billEstimate: number;
+    billRemaining: number;
+    billUnpaid: number;
+    wishlistCount: number;
+    overruns: { name: string; budget: number; spent: number }[];
+  };
+  deposits: {
+    activeCount: number;
+    activePrincipal: number;
+    estimatedNetTotal: number;
+    dueSoonCount: number;
+    nearestMaturity: { name: string; bank_name: string; maturity_date: string } | null;
+  };
+  investments: { holdingsCount: number; totalModal: number; marketValue: number; floatingPnl: number; floatingPnlPercent: number };
+  obligations: {
+    totalDebt: number;
+    paylaterTotal: number;
+    totalReceivable: number;
+    overdueDebt: number;
+    dueThisMonth: number;
+    unpaidCount: number;
+    debtToAssetRatio: number;
+  };
+  insights: FinancialOverviewInsight[];
+}
+
 // ── Budgets ─────────────────────────────────────────────────
 export interface Budget {
   id: string;

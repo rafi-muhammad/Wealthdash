@@ -1,8 +1,12 @@
 import { useApi, formatRp } from '../hooks/useApi';
 import { analyticsApi } from '../services/api';
 
-const IncomeExpenseChart = () => {
-  const { data: cashflow } = useApi(() => analyticsApi.cashflow(undefined, 6), []);
+interface IncomeExpenseChartProps {
+  months?: number;
+}
+
+const IncomeExpenseChart = ({ months = 6 }: IncomeExpenseChartProps) => {
+  const { data: cashflow } = useApi(() => analyticsApi.cashflow(undefined, months), [months]);
 
   const formatMonth = (period: string) => {
     const [, m] = period.split('-');
