@@ -82,7 +82,12 @@ describe('Integrated finance smoke', () => {
       ],
     });
     expect(res.status).toBe(201);
-    expect(await balance(a)).toBe(850000); // only 150k self share deducted
+    // Seluruh tagihan dibayar dari dompet; porsi Andi dicatat sebagai piutang internal.
+    expect(await balance(a)).toBe(700000);
+    const txList = await request(app).get('/api/transactions');
+    expect(txList.body.data.transactions.length).toBe(2); // saldo awal + porsi pribadi saja
+    const overviewSplit = await request(app).get('/api/analytics/overview?period=2026-12');
+    expect(overviewSplit.body.data.monthlyExpenses).toBe(150000);
     const obs = await request(app).get('/api/obligations?direction=receivable');
     expect(obs.body.data.length).toBe(1);
     expect(obs.body.data[0].total_amount).toBe(150000);
@@ -110,7 +115,7 @@ describe('Integrated finance smoke', () => {
       ],
     });
     expect(res.status).toBe(201);
-    expect(await balance(a)).toBe(1000000 - 172500); // total 345.000 / 2
+    expect(await balance(a)).toBe(1000000 - 345000); // seluruh tagihan dibayar dari dompet
 
     const billId = res.body.data.id;
     const list = await request(app).get('/api/split-bills');
@@ -128,7 +133,7 @@ describe('Integrated finance smoke', () => {
       total_amount: 400000, charges: [{ name: 'Pajak 10%', amount: 40000 }],
     });
     expect(upd.status).toBe(200);
-    expect(await balance(a)).toBe(1000000 - 220000); // total 440.000 / 2
+    expect(await balance(a)).toBe(1000000 - 440000); // total 440.000 dibayar dari dompet
 
     const del = await request(app).delete(`/api/split-bills/${billId}`);
     expect(del.status).toBe(200);

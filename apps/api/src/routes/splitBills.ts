@@ -113,7 +113,8 @@ function applySplitBill(billId: string, payload: {
   for (const p of participants) {
     if (p.is_self) {
       if (payerIsSelf) {
-        // Pengguna membayar: hanya porsi pribadi yang menjadi pengeluaran
+        // Pengguna membayar: hanya porsi pribadi yang menjadi pengeluaran.
+        // Porsi peserta lain dicatat terpisah sebagai piutang (di bawah).
         p.paid_amount = p.share_amount;
         if (wallet_id && p.share_amount > 0) {
           expenseTxId = createLedgerTransaction({
@@ -163,12 +164,29 @@ function applySplitBill(billId: string, payload: {
     let obId: string | null = null;
 
     if (!p.is_self && payerIsSelf) {
-      // Peserta lain berutang porsi mereka kepada pengguna
+      // Peserta lain berutang porsi mereka kepada pengguna.
+      // Dompet pengguna berkurang sebesar porsi mereka (dana yang ditalangi),
+      // tetapi transaksi ini bersifat internal piutang: bukan pengeluaran.
       const paid = Math.min(p.paid_amount, p.share_amount);
       obId = generateId();
+      let originTxId: string | null = null;
+      if (wallet_id && p.share_amount > 0) {
+        originTxId = createLedgerTransaction({
+          date: txDate,
+          type: 'expense',
+          amount: p.share_amount,
+          walletId: wallet_id,
+          note: `Piutang patungan: ${title} (${p.name})`,
+          categoryId: getSystemCategoryId(db, 'receivable_origin'),
+          flowKind: 'receivable_origin',
+          sourceType: 'receivable',
+          sourceId: obId,
+          requireBalance: true,
+        });
+      }
       db.prepare(`
-        INSERT INTO obligations (id, direction, source_type, source_id, counterparty, title, description, note, total_amount, paid_amount, date, status, wallet_id)
-        VALUES (?, 'receivable', 'split_bill', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO obligations (id, direction, source_type, source_id, counterparty, title, description, note, total_amount, paid_amount, date, status, wallet_id, origin_tx_id)
+        VALUES (?, 'receivable', 'split_bill', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         obId,
         billId,
@@ -180,7 +198,8 @@ function applySplitBill(billId: string, payload: {
         paid,
         txDate,
         paid >= p.share_amount ? 'paid' : paid > 0 ? 'partial' : 'unpaid',
-        wallet_id
+        wallet_id,
+        originTxId
       );
 
       if (paid > 0) {

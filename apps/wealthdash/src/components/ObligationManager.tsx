@@ -1356,8 +1356,13 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
               onChange={e => setPayNote(e.target.value)}
               className={inputClass}
             />
+            {payTarget.direction === 'receivable' && (
+              <p className="text-[11px] text-on-surface-variant">
+                Penerimaan piutang menambah saldo dompet dan melunasi piutang. Transaksi ini tidak dicatat sebagai pemasukan di Riwayat Transaksi.
+              </p>
+            )}
             <button onClick={handleSinglePay} className={`w-full py-2.5 ${primaryBtn}`}>
-              Konfirmasi Pembayaran
+              {payTarget.direction === 'debt' ? 'Konfirmasi Pembayaran' : 'Konfirmasi Penerimaan'}
             </button>
           </div>
         )}
@@ -1619,7 +1624,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
           </div>
           <input type="text" placeholder="Catatan (opsional)" value={sbNote} onChange={e => setSbNote(e.target.value)} className={inputClass} />
           <p className="text-[11px] text-on-surface-variant">
-            Porsi pribadi dicatat sebagai pengeluaran. Jika Anda membayar, porsi peserta lain menjadi piutang. Jika orang lain membayar, porsi Anda menjadi utang.
+            Porsi pribadi dicatat sebagai pengeluaran. Jika Anda membayar, seluruh tagihan dipotong dari dompet Anda dan porsi peserta lain dicatat sebagai piutang (bukan pengeluaran). Saat mereka membayar, saldo dompet bertambah dan piutang lunas, tanpa dicatat sebagai pemasukan. Jika orang lain membayar, porsi Anda menjadi utang.
           </p>
           <button onClick={handleSaveSplitBill} className={`w-full py-2.5 ${primaryBtn}`}>Simpan Patungan</button>
         </div>

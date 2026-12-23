@@ -244,6 +244,34 @@ export function initializeDatabase(): void {
     db.prepare(`UPDATE transactions SET category_id = ? WHERE category_id IS NULL AND source_type = 'subscription'`)
       .run(subscriptionCat);
 
+    // 3a) Transaksi piutang bukan pemasukan/pengeluaran murni.
+    //     Tandai pemberian piutang lama agar dikecualikan dari analitik & riwayat transaksi.
+    db.prepare(`
+      UPDATE transactions SET flow_kind = 'receivable_origin'
+      WHERE flow_kind IS NULL AND type = 'expense' AND source_type = 'receivable'
+    `).run();
+
+    //     Patungan yang dibayar sendiri: catat pengeluaran piutang untuk porsi peserta lain
+    //     jika belum tercatat, agar saldo dompet mencerminkan uang yang benar-benar dibayar.
+    const splitReceivables = db.prepare(`
+      SELECT o.id, o.counterparty, o.title, o.total_amount, o.date,
+        b.wallet_id, b.date as bill_date, b.title as bill_title
+      FROM obligations o
+      JOIN split_bills b ON b.id = o.source_id
+      WHERE o.source_type = 'split_bill' AND o.direction = 'receivable'
+        AND o.origin_tx_id IS NULL AND b.payer_is_self = 1
+        AND b.wallet_id IS NOT NULL AND o.total_amount > 0
+    `).all() as any[];
+    for (const r of splitReceivables) {
+      const txId = randomUUID();
+      const billTitle = String(r.bill_title || r.title || '').replace(/^Patungan:\s*/i, '');
+      db.prepare(`
+        INSERT INTO transactions (id, date, type, amount, category_id, wallet_id, note, flow_kind, cash_effect, source_type, source_id)
+        VALUES (?, ?, 'expense', ?, ?, ?, ?, 'receivable_origin', 1, 'receivable', ?)
+      `).run(txId, r.date || r.bill_date, r.total_amount, receivableOriginCat, r.wallet_id, `Piutang patungan: ${billTitle} (${r.counterparty})`, r.id);
+      db.prepare('UPDATE obligations SET origin_tx_id = ? WHERE id = ?').run(txId, r.id);
+    }
+
     // 4) Perbaiki pembayaran kewajiban yang transaksinya hilang (mis. dulu terhapus dari daftar transaksi).
     const orphanPayments = db.prepare(`
       SELECT p.*, o.direction, o.source_type AS ob_source_type, o.source_id AS ob_source_id, o.title, o.counterparty

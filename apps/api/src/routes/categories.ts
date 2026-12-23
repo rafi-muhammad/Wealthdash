@@ -13,7 +13,7 @@ router.get('/', (_req, res) => {
   const categories = db.prepare(`
     SELECT c.*, 
       (SELECT COUNT(*) FROM transactions t WHERE t.category_id = c.id) as transaction_count,
-      (SELECT COALESCE(SUM(t.amount), 0) FROM transactions t WHERE t.category_id = c.id AND t.type = 'expense' AND t.date LIKE substr(datetime('now','localtime'),1,7) || '%') as spent_this_month
+      (SELECT COALESCE(SUM(t.amount), 0) FROM transactions t WHERE t.category_id = c.id AND t.type = 'expense' AND COALESCE(t.flow_kind, '') NOT IN ('receivable_origin', 'paylater_purchase') AND t.date LIKE substr(datetime('now','localtime'),1,7) || '%') as spent_this_month
     FROM categories c
     ORDER BY c.type, c.sort_order, c.name
   `).all();

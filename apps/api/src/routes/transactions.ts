@@ -14,13 +14,19 @@ function isSystemTransaction(tx: any): boolean {
 
 // GET /api/transactions — List with filters & pagination
 router.get('/', (req, res) => {
-  const { type, category_id, wallet_id, date_from, date_to, period, source_type, page, limit: rawLimit } = req.query;
+  const { type, category_id, wallet_id, date_from, date_to, period, source_type, include_internal, page, limit: rawLimit } = req.query;
   const pageNum = safeInt(page, 1);
   const limitNum = safeInt(rawLimit, 20);
   const offset = (pageNum - 1) * limitNum;
 
   let whereClauses: string[] = [];
   let params: any[] = [];
+
+  // Transaksi internal piutang (pemberian/penerimaan piutang, termasuk patungan orang lain)
+  // tidak ditampilkan di riwayat transaksi murni; saldo dompet tetap menghitungnya.
+  if (include_internal !== '1' && include_internal !== 'true') {
+    whereClauses.push("COALESCE(t.flow_kind, '') NOT IN ('receivable_origin', 'receivable_payment')");
+  }
 
   if (type) {
     whereClauses.push('t.type = ?');
@@ -108,6 +114,7 @@ router.get('/recent', (_req, res) => {
     LEFT JOIN banks wb ON w.bank_id = wb.id
     LEFT JOIN wallets tw ON t.to_wallet_id = tw.id
     LEFT JOIN banks twb ON tw.bank_id = twb.id
+    WHERE COALESCE(t.flow_kind, '') NOT IN ('receivable_origin', 'receivable_payment')
     ORDER BY t.date DESC, t.created_at DESC
     LIMIT 5
   `).all();

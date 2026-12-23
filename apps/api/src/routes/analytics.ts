@@ -218,7 +218,7 @@ router.get('/overview', (req, res) => {
   const monthlyIncome = db.prepare(incomeQuery).get(...params) as { total: number };
 
   // Dynamic expenses
-  const expenseQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' ${whereSQL}`;
+  const expenseQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') ${whereSQL}`;
   const monthlyExpenses = db.prepare(expenseQuery).get(...params) as { total: number };
 
   // Previous month for trend calculation
@@ -227,7 +227,7 @@ router.get('/overview', (req, res) => {
   const prevPeriod = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
 
   const prevExpenses = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date LIKE ? || '%'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') AND date LIKE ? || '%'`
   ).get(prevPeriod) as { total: number };
 
   const prevIncome = db.prepare(
@@ -354,7 +354,7 @@ router.get('/cashflow', (req, res) => {
   const rows = db.prepare(`
     SELECT ${groupExpr} as period,
       COALESCE(SUM(CASE WHEN type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') THEN amount ELSE 0 END), 0) as income,
-      COALESCE(SUM(CASE WHEN type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' THEN amount ELSE 0 END), 0) as expense
+      COALESCE(SUM(CASE WHEN type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') THEN amount ELSE 0 END), 0) as expense
     FROM transactions
     WHERE date >= ? AND date <= ?${filter.sql}
     GROUP BY ${groupExpr}
@@ -409,7 +409,7 @@ router.get('/category-trend', (req, res) => {
     FROM transactions t
     LEFT JOIN categories c ON t.category_id = c.id
     WHERE t.type = 'expense'
-      AND COALESCE(t.flow_kind, '') != 'paylater_purchase'
+      AND COALESCE(t.flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin')
       AND t.date >= ? AND t.date <= ?${filter.sql}
     GROUP BY period, category
   `).all(queryStart, queryEnd, ...filter.params) as any[];
@@ -452,7 +452,7 @@ router.get('/category-trend', (req, res) => {
 router.get('/top-expenses', (req, res) => {
   const { wallet_id, category_id, date_from, date_to, period } = req.query;
 
-  let whereClauses: string[] = ["t.type = 'expense'", "COALESCE(t.flow_kind, '') != 'paylater_purchase'"];
+  let whereClauses: string[] = ["t.type = 'expense'", "COALESCE(t.flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin')"];
   let params: any[] = [];
 
   if (category_id) {
@@ -555,7 +555,7 @@ router.get('/savings-rate', (req, res) => {
     SELECT 
       ms.period,
       COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') AND date LIKE ms.period || '%'), 0) as income,
-      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date LIKE ms.period || '%'), 0) as expense
+      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') AND date LIKE ms.period || '%'), 0) as expense
     FROM month_series ms
     ORDER BY ms.period ASC
   `).all(months);
@@ -597,7 +597,7 @@ router.get('/financial-overview', (req, res) => {
   // Pemasukan: bukan saldo awal, bukan pencairan piutang/pokok deposito, bukan hasil jual saham.
   // Pengeluaran: bukan pembelian paylater (dihitung saat cicilan dibayar), bukan pembelian saham.
   const inc = (a = '') => `${a}type = 'income' AND COALESCE(${a}flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') AND LOWER(COALESCE(${a}note, '')) NOT LIKE 'saldo awal%' AND LOWER(COALESCE(${a}note, '')) NOT LIKE 'jual saham%'`;
-  const exp = (a = '') => `${a}type = 'expense' AND COALESCE(${a}flow_kind, '') != 'paylater_purchase' AND LOWER(COALESCE(${a}note, '')) NOT LIKE 'beli saham%'`;
+  const exp = (a = '') => `${a}type = 'expense' AND COALESCE(${a}flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') AND LOWER(COALESCE(${a}note, '')) NOT LIKE 'beli saham%'`;
   const fmtRp = (n: number) => 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(n || 0));
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   const round1 = (v: number) => Math.round(v * 10) / 10;

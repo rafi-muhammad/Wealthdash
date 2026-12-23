@@ -16,7 +16,7 @@ interface WalletDetailProps {
 
 const WalletDetail = ({ walletId, onBack, onOpenTransaction, onEditTransaction }: WalletDetailProps) => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [filters, setFilters] = useState<TransactionFilters>({ page: 1, limit: 20, wallet_id: walletId });
+  const [filters, setFilters] = useState<TransactionFilters>({ page: 1, limit: 20, wallet_id: walletId, include_internal: 1 });
 
   const { data: walletsData, refetch: refetchWallets } = useApi(() => walletsApi.list(), []);
   const { data: txData, refetch: refetchTx } = useApi(
@@ -27,7 +27,7 @@ const WalletDetail = ({ walletId, onBack, onOpenTransaction, onEditTransaction }
   const wallet = walletsData?.wallets?.find((w: any) => w.id === walletId);
 
   const handleFilterChange = (newFilters: Partial<TransactionFilters>) => {
-    setFilters(prev => ({ ...prev, ...newFilters, wallet_id: walletId, page: 1 }));
+    setFilters(prev => ({ ...prev, ...newFilters, wallet_id: walletId, include_internal: 1, page: 1 }));
   };
 
   const handlePageChange = (page: number) => {

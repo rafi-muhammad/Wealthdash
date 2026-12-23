@@ -103,6 +103,7 @@ export interface TransactionFilters {
   date_from?: string;
   date_to?: string;
   period?: string;
+  include_internal?: number | string;
   page?: number;
   limit?: number;
 }

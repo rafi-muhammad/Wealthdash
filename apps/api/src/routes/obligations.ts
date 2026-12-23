@@ -187,6 +187,7 @@ router.post('/', (req, res) => {
         walletId: wallet_id,
         note: `Piutang ke ${counterparty}: ${title}`,
         categoryId: getSystemCategoryId(db, 'receivable_origin'),
+        flowKind: 'receivable_origin',
         sourceType: 'receivable',
         sourceId: id,
         requireBalance: true,
