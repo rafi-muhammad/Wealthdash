@@ -19,6 +19,23 @@ const sourceLabelMap: Record<string, string> = {
   subscription: 'Subscription',
 };
 
+const obligationStatusLabel = (status?: string | null) => {
+  if (status === 'paid') return 'Lunas';
+  if (status === 'partial') return 'Dibayar Sebagian';
+  return 'Belum Dibayar';
+};
+
+const obligationStatusPill = (status?: string | null) => {
+  if (status === 'paid') return 'bg-primary-fixed text-on-primary-fixed';
+  if (status === 'partial') return 'bg-secondary-fixed text-on-secondary-fixed';
+  return 'bg-tertiary-fixed text-on-tertiary-fixed';
+};
+
+const directionPill = (direction?: string | null) =>
+  direction === 'debt'
+    ? 'bg-error-container text-on-error-container'
+    : 'bg-secondary-fixed text-on-secondary-fixed';
+
 const statusBadge = (status: string, dueDate?: string | null) => {
   const today = new Date().toISOString().split('T')[0];
   if (status === 'paid') {
@@ -237,6 +254,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
 
   // ── Detail modal ──────────────────────────────────────────
   const [detailData, setDetailData] = useState<any>(null);
+  const [splitDetail, setSplitDetail] = useState<any>(null);
   const openDetail = async (id: string) => {
     try {
       const data = await obligationsApi.get(id);
@@ -699,25 +717,46 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                     </div>
                   )}
                   <div className="flex flex-col gap-1.5 border-t border-outline-variant/40 pt-3">
-                    {(sb.participants || []).map((p: any) => (
-                      <div key={p.id} className="flex justify-between items-center text-xs">
-                        <span className="text-on-surface font-medium">
-                          {p.name} {p.is_self ? '(Saya)' : ''}
-                          {p.obligation_id && (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-surface-container text-[10px] text-on-surface-variant">
-                              {p.ob_direction === 'debt' ? 'Utang' : 'Piutang'}: {p.ob_status || 'unpaid'}
-                            </span>
-                          )}
-                        </span>
-                        <span className="text-on-surface-variant">
-                          Porsi: {formatRp(p.share_amount)} {sb.payment_count > 0 ? '' : '• Bayar: ' + formatRp(p.paid_amount)}
-                        </span>
-                      </div>
-                    ))}
+                    {(sb.participants || []).map((p: any) => {
+                      const isPayer = sb.payer_is_self ? !!p.is_self : p.name === sb.payer_name;
+                      return (
+                        <div key={p.id} className="flex justify-between items-center text-xs gap-2">
+                          <span className="text-on-surface font-medium flex items-center gap-1.5 flex-wrap">
+                            <span>{p.name} {p.is_self ? '(Saya)' : ''}</span>
+                            {p.obligation_id ? (
+                              <>
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${directionPill(p.ob_direction)}`}>
+                                  {p.ob_direction === 'debt' ? 'Utang' : 'Piutang'}
+                                </span>
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${obligationStatusPill(p.ob_status)}`}>
+                                  {obligationStatusLabel(p.ob_status)}
+                                </span>
+                              </>
+                            ) : isPayer ? (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-container text-on-surface-variant">Pembayar</span>
+                            ) : p.share_amount > 0 && p.paid_amount >= p.share_amount ? (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary-fixed text-on-primary-fixed">Lunas</span>
+                            ) : null}
+                          </span>
+                          <span className="text-on-surface-variant shrink-0">
+                            Porsi: {formatRp(p.share_amount)} • Dibayar: {formatRp(p.paid_amount)}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
-                  {sb.payment_count > 0 && (
-                    <p className="text-[11px] text-on-surface-variant mt-2">Sudah ada pembayaran — nominal & pembagian dikunci.</p>
-                  )}
+                  <div className="flex items-center justify-between gap-2 mt-2">
+                    <p className="text-[11px] text-on-surface-variant">
+                      {sb.payment_count > 0 ? 'Sudah ada pembayaran — nominal & pembagian dikunci.' : 'Belum ada pembayaran.'}
+                    </p>
+                    <button
+                      onClick={() => setSplitDetail(sb)}
+                      className="text-[11px] text-secondary font-medium hover:underline flex items-center gap-0.5 shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">receipt_long</span>
+                      Detail & riwayat
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -842,17 +881,43 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
           ) : (
             <div className="divide-y divide-outline-variant/40">
               {payments.map((p: any) => (
-                <div key={p.id} className="p-4 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="font-medium text-on-surface">{p.obligation_title}</p>
-                    <p className="text-xs text-on-surface-variant">
-                      {p.counterparty} • {p.date} {p.wallet_name ? `• ${p.wallet_name}` : ''} {p.note ? `• ${p.note}` : ''}
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => openDetail(p.obligation_id)}
+                  className="w-full text-left p-4 flex items-center justify-between gap-4 hover:bg-surface-container-low/50 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-on-surface truncate">{p.obligation_title}</p>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                      <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${directionPill(p.direction)}`}>
+                        {p.direction === 'debt' ? 'Utang' : 'Piutang'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface-container text-on-surface-variant">
+                        {sourceLabelMap[p.source_type] || p.source_type || 'Lainnya'}
+                      </span>
+                      {p.ob_status && (
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${obligationStatusPill(p.ob_status)}`}>
+                          {obligationStatusLabel(p.ob_status)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-on-surface-variant mt-1">
+                      {p.counterparty} • {p.date} {p.wallet_name ? `• ${p.wallet_name}` : ''} {p.note ? `• ${p.note}` : ''}{p.fee ? ` • Biaya ${formatRp(p.fee)}` : ''}
                     </p>
                   </div>
-                  <p className={`font-semibold ${p.direction === 'debt' ? 'text-error' : 'text-secondary'}`}>
-                    {p.direction === 'debt' ? '-' : '+'}{formatRp(p.amount)}
-                  </p>
-                </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <div className="text-right">
+                      <p className={`font-semibold ${p.direction === 'debt' ? 'text-error' : 'text-secondary'}`}>
+                        {p.direction === 'debt' ? '-' : '+'}{formatRp(p.amount)}
+                      </p>
+                      {p.fee > 0 && (
+                        <p className="text-[11px] text-on-surface-variant">Termasuk biaya {formatRp(p.fee)}</p>
+                      )}
+                    </div>
+                    <span className="material-symbols-outlined text-[18px] text-on-surface-variant">chevron_right</span>
+                  </div>
+                </button>
               ))}
             </div>
           )}
@@ -939,6 +1004,113 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
         </div>
       </ModalOverlay>
 
+      {/* Modal: Detail Patungan */}
+      <ModalOverlay
+        isOpen={!!splitDetail}
+        onClose={() => setSplitDetail(null)}
+        title="Detail Patungan"
+        width="max-w-lg"
+      >
+        {splitDetail && (
+          <div className="flex flex-col gap-4">
+            <div className="bg-surface-container-low rounded-xl p-4">
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <p className="font-semibold text-on-surface">{splitDetail.title}</p>
+                  <p className="text-xs text-on-surface-variant">
+                    {splitDetail.category || 'Patungan'} • {splitDetail.date} • Dibayar: {splitDetail.payer_is_self ? 'Saya' : (splitDetail.payer_name || 'Pihak lain')}
+                  </p>
+                </div>
+                <p className="font-semibold text-on-surface shrink-0">{formatRp(splitDetail.total_amount)}</p>
+              </div>
+              {Array.isArray(splitDetail.charges) && splitDetail.charges.length > 0 && (
+                <div className="mt-3 bg-surface-container-lowest rounded-lg px-3 py-2 text-[11px] text-on-surface-variant flex flex-col gap-1">
+                  <div className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span>{formatRp(splitDetail.base_amount ?? splitDetail.total_amount)}</span>
+                  </div>
+                  {splitDetail.charges.map((c: any, i: number) => (
+                    <div key={i} className="flex justify-between">
+                      <span>{c.name}</span>
+                      <span>+ {formatRp(c.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="mt-3 flex flex-col gap-1.5 border-t border-outline-variant/40 pt-3">
+                {(splitDetail.participants || []).map((p: any) => {
+                  const isPayer = splitDetail.payer_is_self ? !!p.is_self : p.name === splitDetail.payer_name;
+                  return (
+                    <div key={p.id} className="flex justify-between items-center text-xs gap-2">
+                      <span className="text-on-surface font-medium flex items-center gap-1.5 flex-wrap">
+                        <span>{p.name} {p.is_self ? '(Saya)' : ''}</span>
+                        {p.obligation_id ? (
+                          <>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${directionPill(p.ob_direction)}`}>
+                              {p.ob_direction === 'debt' ? 'Utang' : 'Piutang'}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${obligationStatusPill(p.ob_status)}`}>
+                              {obligationStatusLabel(p.ob_status)}
+                            </span>
+                          </>
+                        ) : isPayer ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-container text-on-surface-variant">Pembayar</span>
+                        ) : p.share_amount > 0 && p.paid_amount >= p.share_amount ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary-fixed text-on-primary-fixed">Lunas</span>
+                        ) : null}
+                      </span>
+                      <span className="text-on-surface-variant shrink-0">
+                        Porsi: {formatRp(p.share_amount)} • Dibayar: {formatRp(p.paid_amount)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-sm font-semibold text-on-surface mb-2">Riwayat Pembayaran</h4>
+              {(!splitDetail.payments || splitDetail.payments.length === 0) ? (
+                <p className="text-xs text-on-surface-variant">Belum ada pembayaran.</p>
+              ) : (
+                <div className="divide-y divide-outline-variant/40">
+                  {splitDetail.payments.map((p: any) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => { setSplitDetail(null); openDetail(p.obligation_id); }}
+                      className="w-full text-left py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-surface-container-low/50 rounded px-1"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${directionPill(p.direction)}`}>
+                            {p.direction === 'debt' ? 'Utang' : 'Piutang'}
+                          </span>
+                          <span className="text-on-surface font-medium truncate">{p.counterparty || p.obligation_title}</span>
+                        </div>
+                        <p className="text-on-surface-variant mt-0.5">
+                          {p.date} {p.wallet_name ? `• ${p.wallet_name}` : ''} {p.note ? `• ${p.note}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <strong className={p.direction === 'debt' ? 'text-error' : 'text-secondary'}>
+                          {p.direction === 'debt' ? '-' : '+'}{formatRp(p.amount + (p.fee || 0))}
+                        </strong>
+                        <span className="material-symbols-outlined text-[16px] text-on-surface-variant">chevron_right</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end">
+              <button onClick={() => setSplitDetail(null)} className={secondaryBtn}>Tutup</button>
+            </div>
+          </div>
+        )}
+      </ModalOverlay>
+
       {/* Modal: Detail */}
       <ModalOverlay
         isOpen={!!detailData}
@@ -951,9 +1123,17 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
             <div className="bg-surface-container-low rounded-xl p-4">
               <div className="flex justify-between items-start gap-2">
                 <div>
-                  <p className="font-semibold text-on-surface">{detailData.title}</p>
-                  <p className="text-xs text-on-surface-variant">
-                    {detailData.direction === 'debt' ? 'Kreditur' : 'Debitur'}: {detailData.counterparty} • {sourceLabelMap[detailData.source_type] || detailData.source_type}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="font-semibold text-on-surface">{detailData.title}</p>
+                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${directionPill(detailData.direction)}`}>
+                      {detailData.direction === 'debt' ? 'Utang' : 'Piutang'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface-container text-on-surface-variant">
+                      {sourceLabelMap[detailData.source_type] || detailData.source_type}
+                    </span>
+                  </div>
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    {detailData.direction === 'debt' ? 'Kreditur' : 'Debitur'}: {detailData.counterparty}
                   </p>
                 </div>
                 {statusBadge(detailData.status, detailData.due_date)}

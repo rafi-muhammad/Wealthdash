@@ -253,7 +253,8 @@ function clearSplitBillFinancials(billId: string): void {
 router.get('/', (_req, res) => {
   const bills = db.prepare(`SELECT * FROM split_bills ORDER BY date DESC, created_at DESC`).all() as any[];
   const participants = db.prepare(`
-    SELECT p.*, o.paid_amount as ob_paid_amount, o.status as ob_status, o.direction as ob_direction
+    SELECT p.*, o.paid_amount as ob_paid_amount, o.status as ob_status, o.direction as ob_direction,
+      o.total_amount as ob_total_amount, o.title as ob_title
     FROM split_bill_participants p
     LEFT JOIN obligations o ON p.obligation_id = o.id
   `).all() as any[];
@@ -273,12 +274,31 @@ router.get('/', (_req, res) => {
   `).all() as any[];
   const countByBill = new Map(paymentCounts.map((r: any) => [r.split_bill_id, r.cnt]));
 
+  const billPayments = db.prepare(`
+    SELECT p.id, p.obligation_id, p.amount, p.fee, p.wallet_id, p.date, p.note, p.created_at,
+      o.title as obligation_title, o.counterparty, o.direction, o.source_type,
+      o.total_amount as ob_total_amount, o.paid_amount as ob_paid_amount, o.status as ob_status,
+      sp.split_bill_id as split_bill_id, w.name as wallet_name
+    FROM obligation_payments p
+    JOIN obligations o ON o.id = p.obligation_id
+    JOIN split_bill_participants sp ON sp.obligation_id = p.obligation_id
+    LEFT JOIN wallets w ON w.id = p.wallet_id
+    ORDER BY p.date DESC, p.created_at DESC
+  `).all() as any[];
+  const paymentsByBill = new Map<string, any[]>();
+  for (const p of billPayments) {
+    const list = paymentsByBill.get(p.split_bill_id) || [];
+    list.push(p);
+    paymentsByBill.set(p.split_bill_id, list);
+  }
+
   res.json(successResponse(bills.map(b => ({
     ...b,
     base_amount: b.base_amount ?? b.total_amount,
     charges: parseCharges(b.charges),
     participants: byBill.get(b.id) || [],
     payment_count: countByBill.get(b.id) || 0,
+    payments: paymentsByBill.get(b.id) || [],
   }))));
 });
 

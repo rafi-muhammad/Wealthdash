@@ -65,7 +65,7 @@ router.get('/summary', (_req, res) => {
 // GET /api/obligations/payments — Riwayat Pembayaran
 router.get('/payments', (_req, res) => {
   const payments = db.prepare(`
-    SELECT p.*, o.title as obligation_title, o.counterparty, o.direction, o.source_type, o.total_amount, o.paid_amount as ob_paid_amount, w.name as wallet_name
+    SELECT p.*, o.title as obligation_title, o.counterparty, o.direction, o.source_type, o.total_amount, o.paid_amount as ob_paid_amount, o.status as ob_status, o.due_date as ob_due_date, o.source_id as obligation_source_id, o.date as obligation_date, w.name as wallet_name
     FROM obligation_payments p
     JOIN obligations o ON p.obligation_id = o.id
     LEFT JOIN wallets w ON p.wallet_id = w.id
