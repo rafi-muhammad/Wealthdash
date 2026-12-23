@@ -274,6 +274,13 @@ function clearSplitBillFinancials(billId: string): void {
       deleteObligationWithReversal(p.obligation_id);
     }
   }
+  // Sapu juga kewajiban yang masih menunjuk ke patungan ini walau tautan pesertanya lepas.
+  const remainingObs = db.prepare(
+    "SELECT id FROM obligations WHERE source_type = 'split_bill' AND source_id = ?"
+  ).all(billId) as { id: string }[];
+  for (const ob of remainingObs) {
+    deleteObligationWithReversal(ob.id);
+  }
   db.prepare('DELETE FROM split_bill_participants WHERE split_bill_id = ?').run(billId);
   reverseTransaction(bill.expense_tx_id);
   db.prepare('UPDATE split_bills SET expense_tx_id = NULL WHERE id = ?').run(billId);

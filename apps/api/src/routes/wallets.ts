@@ -205,6 +205,27 @@ router.delete('/:id', (req, res) => {
     return;
   }
 
+  // Cegah referensi menggantung dari fitur lain yang tidak punya transaksi di dompet ini.
+  const refTables: { table: string; column: string; label: string }[] = [
+    { table: 'obligations', column: 'wallet_id', label: 'utang/piutang' },
+    { table: 'split_bills', column: 'wallet_id', label: 'patungan' },
+    { table: 'paylater_accounts', column: 'wallet_id', label: 'PayLater' },
+    { table: 'paylater_purchases', column: 'wallet_id', label: 'PayLater' },
+    { table: 'subscriptions', column: 'wallet_id', label: 'langganan' },
+    { table: 'budgets', column: 'wallet_id', label: 'anggaran' },
+    { table: 'savings_deposits', column: 'wallet_id', label: 'tabungan' },
+    { table: 'stock_trades', column: 'wallet_id', label: 'investasi' },
+  ];
+  for (const ref of refTables) {
+    const row = db.prepare(`SELECT COUNT(*) as count FROM ${ref.table} WHERE ${ref.column} = ?`).get(req.params.id) as { count: number };
+    if (row.count > 0) {
+      res.status(409).json(errorResponse(
+        `Dompet ini masih dipakai oleh data ${ref.label}. Hapus atau pindahkan data terkait terlebih dahulu.`
+      ));
+      return;
+    }
+  }
+
   db.prepare('DELETE FROM wallets WHERE id = ?').run(req.params.id);
   res.json(successResponse(null, 'Wallet deleted'));
 });

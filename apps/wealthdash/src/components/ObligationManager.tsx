@@ -110,7 +110,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const { data: paylaterInstallmentsData, refetch: refetchInstallments } = useApi(() => paylaterApi.installments(), []);
   const { data: paylaterPurchasesData, refetch: refetchPurchases } = useApi(() => paylaterApi.purchases(), []);
   const { data: splitBillsData, refetch: refetchSplitBills } = useApi(() => splitBillsApi.list(), []);
-  const { data: walletsData } = useApi(() => walletsApi.list(), []);
+  const { data: walletsData, refetch: refetchWallets } = useApi(() => walletsApi.list(), []);
   const { data: categoriesData } = useApi(() => categoriesApi.list(), []);
   const { data: peopleData, refetch: refetchPeople } = useApi(() => peopleApi.list(), []);
 
@@ -133,6 +133,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
     refetchInstallments();
     refetchPurchases();
     refetchSplitBills();
+    refetchWallets();
     refetchPeople();
     onDataChanged?.();
   };
@@ -530,7 +531,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   };
 
   const handleDeleteSplitBill = async (bill: any) => {
-    if (!confirm(`Hapus patungan "${bill.title}"? Transaksi porsi pribadi dan kewajiban terkait akan dibalik.`)) return;
+    if (!confirm(`Hapus patungan "${bill.title}"? Semua data terkait (transaksi porsi pribadi, utang/piutang, riwayat pembayaran) akan ikut dihapus dan saldo dompet dipulihkan.`)) return;
     try {
       await splitBillsApi.delete(bill.id);
       refetchAll();

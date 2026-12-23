@@ -111,8 +111,9 @@ router.delete('/:id', (req, res) => {
     return;
   }
 
-  // Set linked transactions category to NULL (don't block delete)
+  // Set linked transactions & obligations category to NULL (don't block delete)
   db.prepare('UPDATE transactions SET category_id = NULL WHERE category_id = ?').run(req.params.id);
+  db.prepare('UPDATE obligations SET category_id = NULL WHERE category_id = ?').run(req.params.id);
   db.prepare('DELETE FROM categories WHERE id = ?').run(req.params.id);
   res.json(successResponse(null, 'Category deleted'));
 });
