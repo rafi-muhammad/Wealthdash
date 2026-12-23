@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useApi, formatRp } from '../hooks/useApi';
 import { analyticsApi } from '../services/api';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend } from 'recharts';
@@ -11,6 +10,15 @@ const monthLabel = (period: string) => {
   const [year, month] = String(period || '').split('-');
   if (!year || !month) return period;
   return `${MONTH_SHORT[parseInt(month, 10) - 1] || month} ${year.slice(2)}`;
+};
+
+const periodLabel = (period: string) => {
+  const parts = String(period || '').split('-');
+  if (parts.length >= 3) {
+    const [year, month, day] = parts;
+    return `${parseInt(day, 10)} ${MONTH_SHORT[parseInt(month, 10) - 1] || month} ${year.slice(2)}`;
+  }
+  return monthLabel(period);
 };
 
 const yAxisFormatter = (value: number) => {
@@ -31,7 +39,7 @@ interface TransactionDashboardProps {
 }
 
 const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
-  const [months, setMonths] = useState(6);
+  const months = 6;
   const filterKey = JSON.stringify(filters || {});
   const { data: cashflow } = useApi(
     () => analyticsApi.cashflow(undefined, months, undefined, undefined, filters),
@@ -40,7 +48,7 @@ const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
   const { data: trend } = useApi(() => analyticsApi.categoryTrend(months, filters), [months, filterKey]);
 
   const cashData = (cashflow || []).map(d => ({
-    label: monthLabel(d.period),
+    label: periodLabel(d.period),
     period: d.period,
     Pemasukan: d.income,
     Pengeluaran: d.expense,
@@ -49,7 +57,7 @@ const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
   const categories = trend?.categories || [];
   const trendData = (trend?.rows || []).map(r => ({
     ...r,
-    label: monthLabel(r.period),
+    label: periodLabel(r.period),
   }));
 
   const CashTooltip = ({ active, payload, label }: any) => {
@@ -94,14 +102,6 @@ const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
           <h3 className="font-headline-md text-headline-md text-on-surface">Dasbor Arus Kas</h3>
           <p className="font-body-sm text-body-sm text-on-surface-variant">Keluar masuk uang dan tren pengeluaran per kategori tiap bulan.</p>
         </div>
-        <select
-          value={months}
-          onChange={(e) => setMonths(Number(e.target.value))}
-          className="bg-surface-container-low text-on-surface text-[12px] font-medium border border-outline-variant rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-secondary/50 cursor-pointer"
-        >
-          <option value={6}>6 Bulan Terakhir</option>
-          <option value={12}>12 Bulan Terakhir</option>
-        </select>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
