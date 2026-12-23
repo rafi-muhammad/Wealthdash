@@ -4,6 +4,7 @@ import { generateId, successResponse, errorResponse, safeInt } from '../utils/he
 import { createLedgerTransaction, deleteObligationWithReversal, reverseTransaction } from '../utils/ledger.js';
 import { getSystemCategoryId } from '../utils/defaultCategories.js';
 import { rememberPerson } from '../utils/people.js';
+import { findExpenseCategoryId } from '../utils/splitBillCategory.js';
 
 const router = Router();
 
@@ -30,6 +31,14 @@ function parseCharges(raw: any): BillCharge[] {
 
 function sumCharges(charges: BillCharge[]): number {
   return charges.reduce((s, c) => s + c.amount, 0);
+}
+
+/**
+ * Kategori transaksi patungan mengikuti kategori yang dipilih pengguna.
+ * Jika kosong atau tidak ditemukan, fallback ke kategori sistem "Patungan".
+ */
+function resolveExpenseCategoryId(categoryName?: string | null): string {
+  return findExpenseCategoryId(categoryName) || getSystemCategoryId(db, 'split_bill');
 }
 
 function normalizeParticipants(rawParticipants: any[], total: number, method: string) {
@@ -99,6 +108,7 @@ function applySplitBill(billId: string, payload: {
   const payerName = payerIsSelf ? null : (payer?.name || 'Pihak lain');
 
   let expenseTxId: string | null = null;
+  const expenseCategoryId = resolveExpenseCategoryId(category);
 
   for (const p of participants) {
     if (p.is_self) {
@@ -112,7 +122,7 @@ function applySplitBill(billId: string, payload: {
             amount: p.share_amount,
             walletId: wallet_id,
             note: `Patungan (porsi pribadi): ${title}`,
-            categoryId: getSystemCategoryId(db, 'split_bill'),
+            categoryId: expenseCategoryId,
             sourceType: 'split_bill',
             sourceId: billId,
             requireBalance: true,
@@ -128,7 +138,7 @@ function applySplitBill(billId: string, payload: {
             amount: paid,
             walletId: wallet_id,
             note: `Patungan (porsi pribadi): ${title}`,
-            categoryId: getSystemCategoryId(db, 'split_bill'),
+            categoryId: expenseCategoryId,
             sourceType: 'split_bill',
             sourceId: billId,
             requireBalance: true,
@@ -360,7 +370,39 @@ router.put('/:id', (req, res) => {
 
   const { title, category, total_amount, charges, date, split_method, note, wallet_id, participants } = req.body;
   const hasPayments = hasLinkedPayments(bill.id);
-  const changingFinancials = total_amount !== undefined || charges !== undefined || Array.isArray(participants) || split_method !== undefined || wallet_id !== undefined;
+
+  const existingBase = bill.base_amount ?? bill.total_amount;
+  const existingCharges = parseCharges(bill.charges);
+  const incomingBase = total_amount !== undefined ? safeInt(total_amount) : existingBase;
+  const incomingCharges = charges !== undefined ? cleanCharges(charges) : existingCharges;
+  const incomingMethod = split_method && ['equal', 'custom', 'percentage'].includes(split_method) ? split_method : bill.split_method;
+  const incomingTotal = incomingBase + sumCharges(incomingCharges);
+
+  let participantsChanged = false;
+  let payerChanged = false;
+  if (Array.isArray(participants)) {
+    const existingParticipants = db.prepare(
+      'SELECT name, is_self, share_amount FROM split_bill_participants WHERE split_bill_id = ?'
+    ).all(bill.id) as any[];
+    const incomingNorm = normalizeParticipants(participants, incomingTotal, incomingMethod);
+    const signature = (list: any[]) => list
+      .map((p: any) => `${p.is_self ? 'self' : 'other'}:${String(p.name).trim().toLowerCase()}:${p.share_amount}`)
+      .sort()
+      .join('|');
+    participantsChanged = signature(existingParticipants) !== signature(incomingNorm);
+    const incomingPayer = incomingNorm.find((p: any) => p.is_payer);
+    const incomingPayerIsSelf = incomingPayer ? !!incomingPayer.is_self : false;
+    const incomingPayerName = incomingPayer && !incomingPayer.is_self ? incomingPayer.name : null;
+    payerChanged = incomingPayerIsSelf !== !!bill.payer_is_self || (incomingPayerName || null) !== (bill.payer_name || null);
+  }
+
+  const changingFinancials =
+    incomingBase !== existingBase ||
+    JSON.stringify(incomingCharges) !== JSON.stringify(existingCharges) ||
+    incomingMethod !== bill.split_method ||
+    (wallet_id !== undefined && (wallet_id || null) !== (bill.wallet_id || null)) ||
+    participantsChanged ||
+    payerChanged;
 
   if (hasPayments && changingFinancials) {
     res.status(400).json(errorResponse('Pembagian tidak dapat diubah karena sudah ada pembayaran. Hapus pembayaran terlebih dahulu.'));
@@ -401,15 +443,36 @@ router.put('/:id', (req, res) => {
         participants: newParticipants,
       });
     } else {
+      const newCategory = category !== undefined ? (category || null) : bill.category;
       db.prepare(`
         UPDATE split_bills SET title = ?, category = ?, note = ?, date = ? WHERE id = ?
       `).run(
         newTitle,
-        category !== undefined ? (category || null) : bill.category,
+        newCategory,
         note !== undefined ? (note || null) : bill.note,
         date || bill.date,
         bill.id
       );
+      if (category !== undefined) {
+        // Perbarui kategori transaksi yang sudah tercatat untuk patungan ini.
+        if (bill.expense_tx_id) {
+          db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?')
+            .run(resolveExpenseCategoryId(newCategory), bill.expense_tx_id);
+        }
+        const paymentTxs = db.prepare(`
+          SELECT DISTINCT p.transaction_id as tx_id
+          FROM obligation_payments p
+          JOIN obligations o ON o.id = p.obligation_id
+          WHERE o.source_type = 'split_bill' AND o.source_id = ?
+            AND o.direction = 'debt' AND p.transaction_id IS NOT NULL
+        `).all(bill.id) as { tx_id: string }[];
+        if (paymentTxs.length > 0) {
+          const paymentCategoryId = findExpenseCategoryId(newCategory) || getSystemCategoryId(db, 'debt_payment');
+          for (const row of paymentTxs) {
+            db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?').run(paymentCategoryId, row.tx_id);
+          }
+        }
+      }
       if (newTitle !== bill.title) {
         db.prepare(`
           UPDATE obligations SET title = ?

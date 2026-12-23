@@ -36,6 +36,24 @@ const directionPill = (direction?: string | null) =>
     ? 'bg-error-container text-on-error-container'
     : 'bg-secondary-fixed text-on-secondary-fixed';
 
+/**
+ * Patungan dianggap lunas jika semua peserta sudah selesai:
+ * pembayar dianggap beres, peserta dengan kewajiban harus berstatus lunas,
+ * dan peserta tanpa kewajiban harus sudah membayar porsinya.
+ */
+const isSplitBillSettled = (sb: any): boolean => {
+  const participants = sb?.participants || [];
+  if (participants.length === 0) return false;
+  return participants.every((p: any) => {
+    const isPayer = sb.payer_is_self ? !!p.is_self : p.name === sb.payer_name;
+    if (isPayer) return true;
+    if (p.obligation_id) {
+      return p.ob_status === 'paid' || (p.ob_total_amount != null && p.ob_paid_amount >= p.ob_total_amount);
+    }
+    return p.share_amount > 0 ? p.paid_amount >= p.share_amount : true;
+  });
+};
+
 const statusBadge = (status: string, dueDate?: string | null) => {
   const today = new Date().toISOString().split('T')[0];
   if (status === 'paid') {
@@ -255,6 +273,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   // ── Detail modal ──────────────────────────────────────────
   const [detailData, setDetailData] = useState<any>(null);
   const [splitDetail, setSplitDetail] = useState<any>(null);
+  const [showSettledSplitBills, setShowSettledSplitBills] = useState(false);
   const openDetail = async (id: string) => {
     try {
       const data = await obligationsApi.get(id);
@@ -419,7 +438,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
     );
     setSbDate(bill?.date || new Date().toISOString().split('T')[0]);
     setSbMethod(bill?.split_method || 'equal');
-    setSbWalletId(bill?.wallet_id || wallets[0]?.id || '');
+    setSbWalletId(bill ? (bill.wallet_id || '') : (wallets[0]?.id || ''));
     setSbPayer(bill ? (bill.payer_is_self ? 'self' : (bill.payer_name || 'other')) : 'self');
     setSbNote(bill?.note || '');
     if (bill?.participants) {
@@ -670,20 +689,43 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
       {activeSubTab === 'utang' && features.debts && renderObligationList(debts, 'debt')}
       {activeSubTab === 'piutang' && features.debts && renderObligationList(receivables, 'receivable')}
 
-      {activeSubTab === 'patungan' && features.split_bills && (
+      {activeSubTab === 'patungan' && features.split_bills && (() => {
+        const settledBills = splitBills.filter((sb: any) => isSplitBillSettled(sb));
+        const activeBills = splitBills.filter((sb: any) => !isSplitBillSettled(sb));
+        const visibleBills = showSettledSplitBills ? splitBills : activeBills;
+        return (
         <div className="flex flex-col gap-4">
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {settledBills.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowSettledSplitBills(v => !v)}
+                className="flex items-center gap-2 text-xs text-on-surface-variant hover:text-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {showSettledSplitBills ? 'check_box' : 'check_box_outline_blank'}
+                </span>
+                Tampilkan yang sudah lunas ({settledBills.length})
+              </button>
+            ) : <span />}
             <button onClick={() => openSplitModal()} className={primaryBtn}>+ Buat Patungan</button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {splitBills.length === 0 ? (
-              <p className="text-sm text-on-surface-variant">Belum ada catatan patungan.</p>
+            {visibleBills.length === 0 ? (
+              <p className="text-sm text-on-surface-variant">
+                {splitBills.length === 0 ? 'Belum ada catatan patungan.' : 'Semua patungan sudah lunas.'}
+              </p>
             ) : (
-              splitBills.map((sb: any) => (
+              visibleBills.map((sb: any) => (
                 <div key={sb.id} className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
                   <div className="flex justify-between items-start mb-3">
                     <div>
-                      <h4 className="font-title-md text-base font-bold text-on-surface">{sb.title}</h4>
+                      <h4 className="font-title-md text-base font-bold text-on-surface">
+                        {sb.title}
+                        {isSplitBillSettled(sb) && (
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary-fixed text-on-primary-fixed align-middle">Lunas</span>
+                        )}
+                      </h4>
                       <p className="text-xs text-on-surface-variant">
                         {sb.category || 'Patungan'} • {sb.date} • Dibayar: {sb.payer_is_self ? 'Saya' : (sb.payer_name || 'Pihak lain')}
                       </p>
@@ -762,7 +804,8 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {activeSubTab === 'paylater' && features.paylater && (
         <div className="flex flex-col gap-6">

@@ -4,6 +4,7 @@ import { generateId, successResponse, errorResponse, safeInt, recalculateWalletB
 import { createLedgerTransaction, deleteObligationWithReversal, recomputeObligation } from '../utils/ledger.js';
 import { getSystemCategoryId, type SystemCategoryKey } from '../utils/defaultCategories.js';
 import { rememberPerson } from '../utils/people.js';
+import { findExpenseCategoryId } from '../utils/splitBillCategory.js';
 
 const router = Router();
 
@@ -279,6 +280,19 @@ function recordPayment(
   return paymentId;
 }
 
+/**
+ * Kategori transaksi pembayaran utang. Untuk utang dari patungan, pakai kategori
+ * yang dipilih di patungan; jika kosong, pakai kategori sistem "Pembayaran Utang".
+ */
+function resolvePaymentCategoryId(ob: any, categoryKey: SystemCategoryKey): string {
+  if (ob.direction === 'debt' && ob.source_type === 'split_bill' && ob.source_id) {
+    const bill = db.prepare('SELECT category FROM split_bills WHERE id = ?').get(ob.source_id) as { category: string | null } | undefined;
+    const categoryId = findExpenseCategoryId(bill?.category);
+    if (categoryId) return categoryId;
+  }
+  return getSystemCategoryId(db, categoryKey);
+}
+
 function ledgerMetaForObligation(ob: any): { flowKind: string; sourceType: string; sourceId: string; categoryKey: SystemCategoryKey } {
   if (ob.direction === 'receivable') {
     return { flowKind: 'receivable_payment', sourceType: 'receivable_payment', sourceId: ob.id, categoryKey: 'receivable_payment' };
@@ -318,7 +332,7 @@ router.post('/:id/pay', (req, res) => {
         amount: ob.direction === 'debt' ? payAmount + payFee : payAmount,
         walletId: wallet_id,
         note: note || defaultNote,
-        categoryId: getSystemCategoryId(db, meta.categoryKey),
+        categoryId: resolvePaymentCategoryId(ob, meta.categoryKey),
         flowKind: meta.flowKind,
         sourceType: meta.sourceType,
         sourceId: meta.sourceId,
@@ -381,7 +395,7 @@ router.post('/batch-pay', (req, res) => {
           amount: groupTotal,
           walletId: wallet_id,
           note: note || `${first.direction === 'debt' ? 'Pembayaran utang' : 'Penerimaan piutang'}: ${first.counterparty} (${groupItems.length} item)`,
-          categoryId: getSystemCategoryId(db, meta.categoryKey),
+          categoryId: resolvePaymentCategoryId(first, meta.categoryKey),
           flowKind: meta.flowKind,
           sourceType: first.direction === 'debt' ? 'obligation_payment' : 'receivable_payment',
           sourceId: first.id,
