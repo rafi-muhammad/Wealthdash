@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import db from '../db/connection.js';
-import { successResponse, currentPeriod } from '../utils/helpers.js';
+import { successResponse, errorResponse, currentPeriod } from '../utils/helpers.js';
 
 const router = Router();
 
@@ -105,7 +105,58 @@ router.get('/cashflow', (req, res) => {
 
   let data: any[];
 
-  if (range === 'this_week') {
+  if (range === 'custom') {
+    const dateFrom = String(req.query.date_from || '');
+    const dateTo = String(req.query.date_to || '');
+    const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00`).getTime());
+    if (!isDate(dateFrom) || !isDate(dateTo)) {
+      res.status(400).json(errorResponse('Tanggal mulai dan tanggal akhir harus diisi dengan format YYYY-MM-DD'));
+      return;
+    }
+    if (dateFrom > dateTo) {
+      res.status(400).json(errorResponse('Tanggal akhir harus sama atau setelah tanggal mulai'));
+      return;
+    }
+
+    const [fy, fm, fd] = dateFrom.split('-').map(Number);
+    const [ty, tm, td] = dateTo.split('-').map(Number);
+    const diffDays = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
+
+    if (diffDays <= 92) {
+      // Rentang pendek: tampilkan per hari
+      data = db.prepare(`
+        WITH RECURSIVE days(date) AS (
+          SELECT ?
+          UNION ALL
+          SELECT date(date, '+1 day') FROM days WHERE date < ?
+        )
+        SELECT
+          d.date as period,
+          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date = d.date), 0) as income,
+          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date = d.date), 0) as expense
+        FROM days d
+        ORDER BY d.date ASC
+      `).all(dateFrom, dateTo);
+    } else {
+      // Rentang panjang: tampilkan per bulan
+      const fromMonth = dateFrom.slice(0, 7);
+      const toMonth = dateTo.slice(0, 7);
+      data = db.prepare(`
+        WITH RECURSIVE months(period) AS (
+          SELECT ?
+          UNION ALL
+          SELECT strftime('%Y-%m', period || '-01', '+1 month') FROM months
+          WHERE strftime('%Y-%m', period || '-01', '+1 month') <= ?
+        )
+        SELECT
+          m.period,
+          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date >= ? AND date <= ? AND date LIKE m.period || '%'), 0) as income,
+          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date >= ? AND date <= ? AND date LIKE m.period || '%'), 0) as expense
+        FROM months m
+        ORDER BY m.period ASC
+      `).all(fromMonth, toMonth, dateFrom, dateTo, dateFrom, dateTo);
+    }
+  } else if (range === 'this_week') {
     data = db.prepare(`
       WITH RECURSIVE days(date) AS (
         SELECT strftime('%Y-%m-%d', 'now', 'localtime', 'weekday 0', '-6 days')

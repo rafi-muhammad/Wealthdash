@@ -4,12 +4,29 @@ import { analyticsApi } from '../services/api';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 const CashFlowChart = () => {
-  const [range, setRange] = useState<'this_week' | 'this_month' | 'this_year' | 'last_6_months'>('last_6_months');
-  const { data: cashflow } = useApi(() => analyticsApi.cashflow(range === 'last_6_months' ? undefined : range, 6), [range]);
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [range, setRange] = useState<'this_week' | 'this_month' | 'this_year' | 'last_6_months' | 'custom'>('last_6_months');
+  const [dateFrom, setDateFrom] = useState(`${todayStr.slice(0, 8)}01`);
+  const [dateTo, setDateTo] = useState(todayStr);
+  const isCustom = range === 'custom';
+  const customValid = !isCustom || (!!dateFrom && !!dateTo && dateFrom <= dateTo);
+
+  const { data: cashflow } = useApi(
+    () => customValid
+      ? analyticsApi.cashflow(
+          range === 'last_6_months' ? undefined : range,
+          6,
+          isCustom ? dateFrom : undefined,
+          isCustom ? dateTo : undefined
+        )
+      : Promise.resolve([]),
+    [range, dateFrom, dateTo, customValid]
+  );
 
   const formatMonth = (period: string) => {
     if (!period) return '';
     const parts = period.split('-');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     if (parts.length === 3) {
       // YYYY-MM-DD format (daily)
       if (range === 'this_week') {
@@ -17,11 +34,14 @@ const CashFlowChart = () => {
         const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
         return days[dateObj.getDay()];
       }
+      if (range === 'custom') {
+        return `${parseInt(parts[2])}/${parseInt(parts[1])}`;
+      }
       return parseInt(parts[2]).toString(); // Day of month
     } else {
       // YYYY-MM format (monthly)
-      const [, m] = period.split('-');
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const [, m] = parts;
+      if (range === 'custom') return `${months[parseInt(m) - 1] || m} ${parts[0].slice(2)}`;
       return months[parseInt(m) - 1] || m;
     }
   };
@@ -83,22 +103,50 @@ const CashFlowChart = () => {
 
   return (
     <div className="col-span-1 md:col-span-8 bg-surface-container-lowest border border-surface-variant rounded-xl p-6 flex flex-col h-full min-h-[350px]">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <h3 className="font-headline-md text-headline-md text-on-surface">Cash Flow</h3>
-        <select 
-          value={range}
-          onChange={(e) => setRange(e.target.value as any)}
-          className="bg-surface-container-low text-on-surface text-[12px] font-medium border border-outline-variant rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-secondary/50 cursor-pointer"
-        >
-          <option value="this_week">Minggu Ini</option>
-          <option value="this_month">Bulan Ini</option>
-          <option value="this_year">Tahun Ini</option>
-          <option value="last_6_months">6 Bulan Terakhir</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          {isCustom && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={(e) => setDateFrom(e.target.value)}
+                aria-label="Tanggal mulai"
+                className="bg-surface-container-low text-on-surface text-[12px] border border-outline-variant rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-secondary/50"
+              />
+              <span className="text-on-surface-variant text-xs">–</span>
+              <input
+                type="date"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={(e) => setDateTo(e.target.value)}
+                aria-label="Tanggal akhir"
+                className="bg-surface-container-low text-on-surface text-[12px] border border-outline-variant rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-secondary/50"
+              />
+            </div>
+          )}
+          <select 
+            value={range}
+            onChange={(e) => setRange(e.target.value as any)}
+            className="bg-surface-container-low text-on-surface text-[12px] font-medium border border-outline-variant rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-secondary/50 cursor-pointer"
+          >
+            <option value="this_week">Minggu Ini</option>
+            <option value="this_month">Bulan Ini</option>
+            <option value="this_year">Tahun Ini</option>
+            <option value="last_6_months">6 Bulan Terakhir</option>
+            <option value="custom">Rentang Tanggal</option>
+          </select>
+        </div>
       </div>
 
       <div className="flex-1 w-full h-full min-h-[250px]">
-        {chartData.length > 0 ? (
+        {!customValid ? (
+          <div className="flex h-full items-center justify-center text-on-surface-variant text-sm text-center px-4">
+            Tanggal akhir harus sama atau setelah tanggal mulai.
+          </div>
+        ) : chartData.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
               data={chartData}

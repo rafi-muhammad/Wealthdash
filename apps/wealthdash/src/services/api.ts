@@ -124,9 +124,13 @@ export const analyticsApi = {
     const qs = filters ? '?' + new URLSearchParams(cleanFilters as any) : '';
     return request<OverviewData>(`/analytics/overview${qs}`);
   },
-  cashflow: (range?: string, months = 6) => {
-    const qs = range ? `?range=${range}` : `?months=${months}`;
-    return request<CashflowPoint[]>(`/analytics/cashflow${qs}`);
+  cashflow: (range?: string, months = 6, dateFrom?: string, dateTo?: string) => {
+    const params = new URLSearchParams();
+    if (range) params.set('range', range);
+    else params.set('months', String(months));
+    if (dateFrom) params.set('date_from', dateFrom);
+    if (dateTo) params.set('date_to', dateTo);
+    return request<CashflowPoint[]>(`/analytics/cashflow?${params.toString()}`);
   },
   topExpenses: (filters?: Partial<TransactionFilters>) => {
     const cleanFilters = filters ? Object.fromEntries(Object.entries(filters).filter(([_, v]) => v !== undefined)) : {};
