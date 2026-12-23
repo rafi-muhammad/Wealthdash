@@ -132,6 +132,9 @@ export const analyticsApi = {
     if (dateTo) params.set('date_to', dateTo);
     return request<CashflowPoint[]>(`/analytics/cashflow?${params.toString()}`);
   },
+  categoryTrend: (months = 6) => {
+    return request<{ months: string[]; categories: { name: string; total: number; icon: string | null; logo_path: string | null }[]; rows: any[] }>(`/analytics/category-trend?months=${months}`);
+  },
   topExpenses: (filters?: Partial<TransactionFilters>) => {
     const cleanFilters = filters ? Object.fromEntries(Object.entries(filters).filter(([_, v]) => v !== undefined)) : {};
     const qs = filters ? '?' + new URLSearchParams(cleanFilters as any) : '';

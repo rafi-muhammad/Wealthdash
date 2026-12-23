@@ -4,6 +4,7 @@ import { transactionsApi } from '../services/api';
 import type { TransactionFilters, FeatureFlags } from '../types';
 import TransactionFilterBar from '../components/TransactionFilterBar';
 import TransactionCharts from '../components/TransactionCharts';
+import TransactionDashboard from '../components/TransactionDashboard';
 import TransactionFullTable from '../components/TransactionFullTable';
 import TransactionEmptyState from '../components/TransactionEmptyState';
 import ObligationManager from '../components/ObligationManager';
@@ -117,6 +118,9 @@ const Transaksi = ({
         <>
           {/* Summary Charts */}
           <TransactionCharts onViewCategories={onViewCategories} filters={filters} />
+
+          {/* Monthly Cash Flow & Category Trend Dashboard */}
+          <TransactionDashboard />
 
           {/* Filter Bar */}
           <TransactionFilterBar 

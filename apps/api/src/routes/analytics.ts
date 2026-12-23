@@ -226,6 +226,67 @@ router.get('/cashflow', (req, res) => {
   res.json(successResponse(data));
 });
 
+// GET /api/analytics/category-trend — Tren pengeluaran bulanan per kategori (top 5 + Lainnya)
+router.get('/category-trend', (req, res) => {
+  const rawMonths = parseInt(String(req.query.months || '6'), 10);
+  const months = Math.min(24, Math.max(1, Number.isFinite(rawMonths) ? rawMonths : 6));
+
+  const now = new Date();
+  const periodKeys: string[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    periodKeys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  const startMonth = periodKeys[0];
+  const endMonth = periodKeys[periodKeys.length - 1];
+
+  const rawRows = db.prepare(`
+    SELECT substr(t.date, 1, 7) as period,
+      COALESCE(c.name, 'Tanpa kategori') as category,
+      c.icon, c.logo_path,
+      SUM(t.amount) as total
+    FROM transactions t
+    LEFT JOIN categories c ON t.category_id = c.id
+    WHERE t.type = 'expense'
+      AND COALESCE(t.flow_kind, '') != 'paylater_purchase'
+      AND substr(t.date, 1, 7) >= ? AND substr(t.date, 1, 7) <= ?
+    GROUP BY period, category
+  `).all(startMonth, endMonth) as any[];
+
+  const totals = new Map<string, { name: string; total: number; icon: string | null; logo_path: string | null }>();
+  for (const r of rawRows) {
+    const current = totals.get(r.category) || { name: r.category, total: 0, icon: null, logo_path: null };
+    current.total += r.total;
+    if (!current.icon && r.icon) current.icon = r.icon;
+    if (!current.logo_path && r.logo_path) current.logo_path = r.logo_path;
+    totals.set(r.category, current);
+  }
+
+  const sorted = [...totals.values()].sort((a, b) => b.total - a.total);
+  const top = sorted.slice(0, 5);
+  const topNames = new Set(top.map(c => c.name));
+  const hasOther = sorted.length > top.length;
+
+  const categories = top.map(c => ({ name: c.name, total: c.total, icon: c.icon, logo_path: c.logo_path }));
+  if (hasOther) {
+    const otherTotal = sorted.slice(5).reduce((sum, c) => sum + c.total, 0);
+    categories.push({ name: 'Lainnya', total: otherTotal, icon: 'category', logo_path: null });
+  }
+
+  const rows = periodKeys.map(period => {
+    const row: Record<string, any> = { period };
+    for (const c of categories) row[c.name] = 0;
+    for (const r of rawRows) {
+      if (r.period !== period) continue;
+      const key = topNames.has(r.category) ? r.category : 'Lainnya';
+      if (row[key] !== undefined) row[key] += r.total;
+    }
+    return row;
+  });
+
+  res.json(successResponse({ months: periodKeys, categories, rows }));
+});
+
 // GET /api/analytics/top-expenses — Top spending categories with dynamic filters
 router.get('/top-expenses', (req, res) => {
   const { wallet_id, category_id, date_from, date_to, period } = req.query;
