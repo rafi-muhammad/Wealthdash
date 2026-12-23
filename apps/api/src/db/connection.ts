@@ -149,6 +149,8 @@ export function initializeDatabase(): void {
     addColumn('split_bills', 'payer_is_self', 'INTEGER NOT NULL DEFAULT 1');
     addColumn('split_bills', 'payer_name', 'TEXT');
     addColumn('split_bills', 'expense_tx_id', 'TEXT');
+    addColumn('split_bills', 'base_amount', 'INTEGER');
+    addColumn('split_bills', 'charges', 'TEXT');
     addColumn('paylater_accounts', 'wallet_id', 'TEXT');
     addColumn('paylater_purchases', 'wallet_id', 'TEXT');
     addColumn('budgets', 'due_date', 'TEXT');

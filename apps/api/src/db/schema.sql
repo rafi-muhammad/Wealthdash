@@ -290,6 +290,8 @@ CREATE TABLE IF NOT EXISTS split_bills (
     title           TEXT NOT NULL,
     category        TEXT,
     total_amount    INTEGER NOT NULL CHECK (total_amount > 0),
+    base_amount     INTEGER,
+    charges         TEXT,
     date            TEXT NOT NULL,
     split_method    TEXT NOT NULL CHECK (split_method IN ('equal', 'custom', 'percentage')),
     wallet_id       TEXT,

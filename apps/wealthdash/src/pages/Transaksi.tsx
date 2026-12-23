@@ -120,7 +120,7 @@ const Transaksi = ({
           <TransactionCharts onViewCategories={onViewCategories} filters={filters} />
 
           {/* Monthly Cash Flow & Category Trend Dashboard */}
-          <TransactionDashboard />
+          <TransactionDashboard filters={filters} />
 
           {/* Filter Bar */}
           <TransactionFilterBar 

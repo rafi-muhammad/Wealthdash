@@ -4,6 +4,62 @@ import { successResponse, errorResponse, currentPeriod } from '../utils/helpers.
 
 const router = Router();
 
+function localDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Bangun klausa filter transaksi yang sama dengan halaman Transaksi. */
+function buildTxFilter(query: any, opts: { alias?: string } = {}): { clauses: string[]; sql: string; params: any[] } {
+  const a = opts.alias ? `${opts.alias}.` : '';
+  const clauses: string[] = [];
+  const params: any[] = [];
+
+  if (query.wallet_id) {
+    clauses.push(`(${a}wallet_id = ? OR ${a}to_wallet_id = ?)`);
+    params.push(query.wallet_id, query.wallet_id);
+  }
+  if (query.category_id) {
+    clauses.push(`${a}category_id = ?`);
+    params.push(query.category_id);
+  }
+  if (query.type) {
+    clauses.push(`${a}type = ?`);
+    params.push(query.type);
+  }
+  if (query.date_from) {
+    clauses.push(`${a}date >= ?`);
+    params.push(query.date_from);
+  }
+  if (query.date_to) {
+    clauses.push(`${a}date <= ?`);
+    params.push(query.date_to);
+  }
+  if (query.period) {
+    const period = String(query.period);
+    const now = new Date();
+    if (period === 'today') {
+      clauses.push(`${a}date = ?`);
+      params.push(localDateStr(now));
+    } else if (period === 'this_week') {
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((7 - now.getDay()) % 7));
+      const start = new Date(end);
+      start.setDate(end.getDate() - 6);
+      clauses.push(`${a}date >= ?`);
+      params.push(localDateStr(start));
+      clauses.push(`${a}date <= ?`);
+      params.push(localDateStr(end));
+    } else if (period === 'this_year') {
+      clauses.push(`${a}date LIKE ?`);
+      params.push(`${now.getFullYear()}%`);
+    } else {
+      clauses.push(`${a}date LIKE ?`);
+      params.push(`${period}%`);
+    }
+  }
+
+  return { clauses, sql: clauses.length > 0 ? ' AND ' + clauses.join(' AND ') : '', params };
+}
+
 // GET /api/analytics/overview — Dashboard summary cards
 router.get('/overview', (req, res) => {
   const { wallet_id, category_id, date_from, date_to, period } = req.query;
@@ -100,10 +156,14 @@ router.get('/overview', (req, res) => {
 
 // GET /api/analytics/cashflow — Monthly or daily income vs expense trend
 router.get('/cashflow', (req, res) => {
-  const range = req.query.range as string || 'last_6_months';
-  const months = parseInt(req.query.months as string) || 6;
+  const range = String(req.query.range || 'last_6_months');
+  const months = Math.min(24, Math.max(1, parseInt(String(req.query.months || '6'), 10) || 6));
+  const now = new Date();
 
-  let data: any[];
+  let keys: string[] = [];
+  let grouping: 'day' | 'month' = 'month';
+  let queryStart = '';
+  let queryEnd = '';
 
   if (range === 'custom') {
     const dateFrom = String(req.query.date_from || '');
@@ -117,111 +177,84 @@ router.get('/cashflow', (req, res) => {
       res.status(400).json(errorResponse('Tanggal akhir harus sama atau setelah tanggal mulai'));
       return;
     }
-
+    queryStart = dateFrom;
+    queryEnd = dateTo;
     const [fy, fm, fd] = dateFrom.split('-').map(Number);
     const [ty, tm, td] = dateTo.split('-').map(Number);
     const diffDays = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
-
     if (diffDays <= 92) {
-      // Rentang pendek: tampilkan per hari
-      data = db.prepare(`
-        WITH RECURSIVE days(date) AS (
-          SELECT ?
-          UNION ALL
-          SELECT date(date, '+1 day') FROM days WHERE date < ?
-        )
-        SELECT
-          d.date as period,
-          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date = d.date), 0) as income,
-          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date = d.date), 0) as expense
-        FROM days d
-        ORDER BY d.date ASC
-      `).all(dateFrom, dateTo);
+      grouping = 'day';
+      const cursor = new Date(fy, fm - 1, fd);
+      const end = new Date(ty, tm - 1, td);
+      while (cursor <= end) {
+        keys.push(localDateStr(cursor));
+        cursor.setDate(cursor.getDate() + 1);
+      }
     } else {
-      // Rentang panjang: tampilkan per bulan
-      const fromMonth = dateFrom.slice(0, 7);
-      const toMonth = dateTo.slice(0, 7);
-      data = db.prepare(`
-        WITH RECURSIVE months(period) AS (
-          SELECT ?
-          UNION ALL
-          SELECT strftime('%Y-%m', period || '-01', '+1 month') FROM months
-          WHERE strftime('%Y-%m', period || '-01', '+1 month') <= ?
-        )
-        SELECT
-          m.period,
-          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date >= ? AND date <= ? AND date LIKE m.period || '%'), 0) as income,
-          COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date >= ? AND date <= ? AND date LIKE m.period || '%'), 0) as expense
-        FROM months m
-        ORDER BY m.period ASC
-      `).all(fromMonth, toMonth, dateFrom, dateTo, dateFrom, dateTo);
+      grouping = 'month';
+      const cursor = new Date(fy, fm - 1, 1);
+      const end = new Date(ty, tm - 1, 1);
+      while (cursor <= end) {
+        keys.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`);
+        cursor.setMonth(cursor.getMonth() + 1);
+      }
     }
   } else if (range === 'this_week') {
-    data = db.prepare(`
-      WITH RECURSIVE days(date) AS (
-        SELECT strftime('%Y-%m-%d', 'now', 'localtime', 'weekday 0', '-6 days')
-        UNION ALL
-        SELECT date(date, '+1 day')
-        FROM days
-        WHERE date < strftime('%Y-%m-%d', 'now', 'localtime', 'weekday 0')
-      )
-      SELECT 
-        d.date as period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date = d.date), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date = d.date), 0) as expense
-      FROM days d
-      ORDER BY d.date ASC
-    `).all();
+    grouping = 'day';
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((7 - now.getDay()) % 7));
+    const start = new Date(end);
+    start.setDate(end.getDate() - 6);
+    queryStart = localDateStr(start);
+    queryEnd = localDateStr(end);
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      keys.push(localDateStr(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+    }
   } else if (range === 'this_month') {
-    data = db.prepare(`
-      WITH RECURSIVE days(date) AS (
-        SELECT strftime('%Y-%m-01', 'now', 'localtime')
-        UNION ALL
-        SELECT date(date, '+1 day')
-        FROM days
-        WHERE date < date('now', 'localtime', 'start of month', '+1 month', '-1 day')
-      )
-      SELECT 
-        d.date as period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date = d.date), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date = d.date), 0) as expense
-      FROM days d
-      ORDER BY d.date ASC
-    `).all();
+    grouping = 'day';
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    queryStart = localDateStr(start);
+    queryEnd = localDateStr(end);
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      keys.push(localDateStr(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+    }
   } else if (range === 'this_year') {
-    data = db.prepare(`
-      WITH RECURSIVE months(period) AS (
-        SELECT strftime('%Y-01', 'now', 'localtime')
-        UNION ALL
-        SELECT strftime('%Y-%m', period || '-01', '+1 month')
-        FROM months
-        WHERE period < strftime('%Y-12', 'now', 'localtime')
-      )
-      SELECT 
-        m.period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE m.period || '%'), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date LIKE m.period || '%'), 0) as expense
-      FROM months m
-      ORDER BY m.period ASC
-    `).all();
+    grouping = 'month';
+    const year = now.getFullYear();
+    for (let m = 1; m <= 12; m++) keys.push(`${year}-${String(m).padStart(2, '0')}`);
+    queryStart = `${year}-01-01`;
+    queryEnd = `${year}-12-31`;
   } else {
-    // Default: last_6_months or custom months count
-    data = db.prepare(`
-      WITH RECURSIVE month_series(period) AS (
-        SELECT strftime('%Y-%m', 'now', 'localtime')
-        UNION ALL
-        SELECT strftime('%Y-%m', period || '-01', '-1 month')
-        FROM month_series
-        WHERE period > strftime('%Y-%m', 'now', 'localtime', '-' || ? || ' months')
-      )
-      SELECT 
-        ms.period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE ms.period || '%'), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date LIKE ms.period || '%'), 0) as expense
-      FROM month_series ms
-      ORDER BY ms.period ASC
-    `).all(months);
+    grouping = 'month';
+    for (let i = months - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    queryStart = `${keys[0]}-01`;
+    queryEnd = `${keys[keys.length - 1]}-31`;
   }
+
+  const filter = buildTxFilter(req.query);
+  const groupExpr = grouping === 'day' ? 'date' : 'substr(date, 1, 7)';
+  const rows = db.prepare(`
+    SELECT ${groupExpr} as period,
+      COALESCE(SUM(CASE WHEN type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' THEN amount ELSE 0 END), 0) as income,
+      COALESCE(SUM(CASE WHEN type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' THEN amount ELSE 0 END), 0) as expense
+    FROM transactions
+    WHERE date >= ? AND date <= ?${filter.sql}
+    GROUP BY ${groupExpr}
+  `).all(queryStart, queryEnd, ...filter.params) as any[];
+
+  const byPeriod = new Map(rows.map(r => [r.period, r]));
+  const data = keys.map(period => ({
+    period,
+    income: byPeriod.get(period)?.income ?? 0,
+    expense: byPeriod.get(period)?.expense ?? 0,
+  }));
 
   res.json(successResponse(data));
 });
@@ -240,6 +273,12 @@ router.get('/category-trend', (req, res) => {
   const startMonth = periodKeys[0];
   const endMonth = periodKeys[periodKeys.length - 1];
 
+  if (req.query.type && String(req.query.type) !== 'expense') {
+    res.json(successResponse({ months: periodKeys, categories: [], rows: periodKeys.map(period => ({ period })) }));
+    return;
+  }
+
+  const filter = buildTxFilter(req.query, { alias: 't' });
   const rawRows = db.prepare(`
     SELECT substr(t.date, 1, 7) as period,
       COALESCE(c.name, 'Tanpa kategori') as category,
@@ -249,9 +288,9 @@ router.get('/category-trend', (req, res) => {
     LEFT JOIN categories c ON t.category_id = c.id
     WHERE t.type = 'expense'
       AND COALESCE(t.flow_kind, '') != 'paylater_purchase'
-      AND substr(t.date, 1, 7) >= ? AND substr(t.date, 1, 7) <= ?
+      AND substr(t.date, 1, 7) >= ? AND substr(t.date, 1, 7) <= ?${filter.sql}
     GROUP BY period, category
-  `).all(startMonth, endMonth) as any[];
+  `).all(startMonth, endMonth, ...filter.params) as any[];
 
   const totals = new Map<string, { name: string; total: number; icon: string | null; logo_path: string | null }>();
   for (const r of rawRows) {

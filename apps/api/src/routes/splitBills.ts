@@ -7,6 +7,31 @@ import { rememberPerson } from '../utils/people.js';
 
 const router = Router();
 
+type BillCharge = { name: string; amount: number };
+
+function cleanCharges(raw: any): BillCharge[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((c: any) => ({
+      name: String(c?.name ?? '').trim() || 'Biaya Lain',
+      amount: Math.max(0, safeInt(c?.amount, 0)),
+    }))
+    .filter(c => c.amount > 0);
+}
+
+function parseCharges(raw: any): BillCharge[] {
+  if (!raw) return [];
+  try {
+    return cleanCharges(JSON.parse(String(raw)));
+  } catch {
+    return [];
+  }
+}
+
+function sumCharges(charges: BillCharge[]): number {
+  return charges.reduce((s, c) => s + c.amount, 0);
+}
+
 function normalizeParticipants(rawParticipants: any[], total: number, method: string) {
   const list = rawParticipants
     .filter((p: any) => p && (p.name || p.is_self))
@@ -250,6 +275,8 @@ router.get('/', (_req, res) => {
 
   res.json(successResponse(bills.map(b => ({
     ...b,
+    base_amount: b.base_amount ?? b.total_amount,
+    charges: parseCharges(b.charges),
     participants: byBill.get(b.id) || [],
     payment_count: countByBill.get(b.id) || 0,
   }))));
@@ -257,27 +284,29 @@ router.get('/', (_req, res) => {
 
 // POST /api/split-bills — Create split bill
 router.post('/', (req, res) => {
-  const { title, category, total_amount, date, split_method, note, wallet_id, participants } = req.body;
+  const { title, category, total_amount, charges, date, split_method, note, wallet_id, participants } = req.body;
 
   if (!title || !total_amount || !Array.isArray(participants) || participants.length < 2) {
     res.status(400).json(errorResponse('title, total_amount, dan minimal 2 peserta diperlukan'));
     return;
   }
 
-  const total = safeInt(total_amount);
-  if (total <= 0) {
+  const subtotal = safeInt(total_amount);
+  if (subtotal <= 0) {
     res.status(400).json(errorResponse('Total biaya harus lebih besar dari nol'));
     return;
   }
+  const clean = cleanCharges(charges);
+  const total = subtotal + sumCharges(clean);
   const txDate = date || new Date().toISOString().split('T')[0];
   const method = ['equal', 'custom', 'percentage'].includes(split_method) ? split_method : 'equal';
   const billId = generateId();
 
   const createTx = db.transaction(() => {
     db.prepare(`
-      INSERT INTO split_bills (id, title, category, total_amount, date, split_method, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(billId, title, category || null, total, txDate, method, note || null);
+      INSERT INTO split_bills (id, title, category, total_amount, base_amount, charges, date, split_method, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(billId, title, category || null, total, subtotal, clean.length > 0 ? JSON.stringify(clean) : null, txDate, method, note || null);
 
     applySplitBill(billId, {
       title,
@@ -309,9 +338,9 @@ router.put('/:id', (req, res) => {
     return;
   }
 
-  const { title, category, total_amount, date, split_method, note, wallet_id, participants } = req.body;
+  const { title, category, total_amount, charges, date, split_method, note, wallet_id, participants } = req.body;
   const hasPayments = hasLinkedPayments(bill.id);
-  const changingFinancials = total_amount !== undefined || Array.isArray(participants) || split_method !== undefined || wallet_id !== undefined;
+  const changingFinancials = total_amount !== undefined || charges !== undefined || Array.isArray(participants) || split_method !== undefined || wallet_id !== undefined;
 
   if (hasPayments && changingFinancials) {
     res.status(400).json(errorResponse('Pembagian tidak dapat diubah karena sudah ada pembayaran. Hapus pembayaran terlebih dahulu.'));
@@ -322,23 +351,24 @@ router.put('/:id', (req, res) => {
 
   const updateTx = db.transaction(() => {
     if (changingFinancials && !hasPayments) {
+      const existingParticipants = (db.prepare('SELECT * FROM split_bill_participants WHERE split_bill_id = ?').all(bill.id) as any[]).map(p => ({
+        name: p.name, is_self: !!p.is_self, share_amount: p.share_amount, paid_amount: p.paid_amount, is_payer: false,
+      }));
       clearSplitBillFinancials(bill.id);
-      const newTotal = total_amount !== undefined ? safeInt(total_amount) : bill.total_amount;
-      if (newTotal <= 0) throw new Error('Total biaya harus lebih besar dari nol');
+      const newBase = total_amount !== undefined ? safeInt(total_amount) : (bill.base_amount ?? bill.total_amount);
+      if (newBase <= 0) throw new Error('Total biaya harus lebih besar dari nol');
+      const newCharges = charges !== undefined ? cleanCharges(charges) : parseCharges(bill.charges);
+      const newTotal = newBase + sumCharges(newCharges);
       const newMethod = ['equal', 'custom', 'percentage'].includes(split_method) ? split_method : bill.split_method;
       const newDate = date || bill.date;
       const newCategory = category !== undefined ? (category || null) : bill.category;
       const newNote = note !== undefined ? (note || null) : bill.note;
       const newWallet = wallet_id !== undefined ? (wallet_id || null) : bill.wallet_id;
-      const newParticipants = Array.isArray(participants)
-        ? participants
-        : (db.prepare('SELECT * FROM split_bill_participants WHERE split_bill_id = ?').all(bill.id) as any[]).map(p => ({
-            name: p.name, is_self: !!p.is_self, share_amount: p.share_amount, paid_amount: p.paid_amount, is_payer: false,
-          }));
+      const newParticipants = Array.isArray(participants) ? participants : existingParticipants;
 
       db.prepare(`
-        UPDATE split_bills SET title = ?, category = ?, total_amount = ?, date = ?, split_method = ?, note = ? WHERE id = ?
-      `).run(newTitle, newCategory, newTotal, newDate, newMethod, newNote, bill.id);
+        UPDATE split_bills SET title = ?, category = ?, total_amount = ?, base_amount = ?, charges = ?, date = ?, split_method = ?, note = ? WHERE id = ?
+      `).run(newTitle, newCategory, newTotal, newBase, newCharges.length > 0 ? JSON.stringify(newCharges) : null, newDate, newMethod, newNote, bill.id);
 
       applySplitBill(bill.id, {
         title: newTitle,

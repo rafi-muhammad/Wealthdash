@@ -98,6 +98,43 @@ describe('Integrated finance smoke', () => {
     expect(left.body.data.length).toBe(0);
   });
 
+  it('split bill: pajak dan biaya lain ikut dibagi ke total tagihan', async () => {
+    const { a } = await setupWallets();
+    const res = await request(app).post('/api/split-bills').send({
+      title: 'Makan Resto', total_amount: 300000,
+      charges: [{ name: 'Pajak 10%', amount: 30000 }, { name: 'Service 5%', amount: 15000 }],
+      date: '2026-12-01', split_method: 'equal', wallet_id: a,
+      participants: [
+        { name: 'Saya', is_self: true, share_amount: 0, is_payer: true },
+        { name: 'Rina', is_self: false, share_amount: 0 },
+      ],
+    });
+    expect(res.status).toBe(201);
+    expect(await balance(a)).toBe(1000000 - 172500); // total 345.000 / 2
+
+    const billId = res.body.data.id;
+    const list = await request(app).get('/api/split-bills');
+    const bill = list.body.data.find((b: any) => b.id === billId);
+    expect(bill.base_amount).toBe(300000);
+    expect(bill.total_amount).toBe(345000);
+    expect(bill.charges).toEqual([
+      { name: 'Pajak 10%', amount: 30000 },
+      { name: 'Service 5%', amount: 15000 },
+    ]);
+    const obs = await request(app).get('/api/obligations?direction=receivable');
+    expect(obs.body.data.find((o: any) => o.source_id === billId).total_amount).toBe(172500);
+
+    const upd = await request(app).put(`/api/split-bills/${billId}`).send({
+      total_amount: 400000, charges: [{ name: 'Pajak 10%', amount: 40000 }],
+    });
+    expect(upd.status).toBe(200);
+    expect(await balance(a)).toBe(1000000 - 220000); // total 440.000 / 2
+
+    const del = await request(app).delete(`/api/split-bills/${billId}`);
+    expect(del.status).toBe(200);
+    expect(await balance(a)).toBe(1000000);
+  });
+
   it('subscription period uses self share, member payment not counted as income, delete reverses', async () => {
     const { a, b } = await setupWallets();
     const sub = await request(app).post('/api/subscriptions').send({

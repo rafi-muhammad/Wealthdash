@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApi, formatRp } from '../hooks/useApi';
 import { analyticsApi } from '../services/api';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend } from 'recharts';
+import type { TransactionFilters } from '../types';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const CATEGORY_COLORS = ['#0284c7', '#f87171', '#f59e0b', '#10b981', '#8b5cf6', '#64748b'];
@@ -25,10 +26,18 @@ const renderDot = (color: string) => (props: any) => {
   return <circle cx={cx} cy={cy} r={3} fill={color} stroke="#ffffff" strokeWidth={1} />;
 };
 
-const TransactionDashboard = () => {
+interface TransactionDashboardProps {
+  filters?: TransactionFilters;
+}
+
+const TransactionDashboard = ({ filters }: TransactionDashboardProps) => {
   const [months, setMonths] = useState(6);
-  const { data: cashflow } = useApi(() => analyticsApi.cashflow(undefined, months), [months]);
-  const { data: trend } = useApi(() => analyticsApi.categoryTrend(months), [months]);
+  const filterKey = JSON.stringify(filters || {});
+  const { data: cashflow } = useApi(
+    () => analyticsApi.cashflow(undefined, months, undefined, undefined, filters),
+    [months, filterKey]
+  );
+  const { data: trend } = useApi(() => analyticsApi.categoryTrend(months, filters), [months, filterKey]);
 
   const cashData = (cashflow || []).map(d => ({
     label: monthLabel(d.period),

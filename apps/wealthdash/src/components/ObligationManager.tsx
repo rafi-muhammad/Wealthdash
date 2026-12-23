@@ -387,12 +387,18 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const [sbParticipants, setSbParticipants] = useState<{ name: string; share_amount: string }[]>([
     { name: '', share_amount: '' },
   ]);
+  const [sbCharges, setSbCharges] = useState<{ name: string; amount: string }[]>([]);
 
   const openSplitModal = (bill?: any) => {
     setSbEditId(bill?.id || null);
     setSbTitle(bill?.title || '');
     setSbCategory(bill?.category || '');
-    setSbTotal(bill ? String(bill.total_amount) : '');
+    setSbTotal(bill ? String(bill.base_amount ?? bill.total_amount) : '');
+    setSbCharges(
+      Array.isArray(bill?.charges)
+        ? bill.charges.map((c: any) => ({ name: c.name || '', amount: String(c.amount ?? '') }))
+        : []
+    );
     setSbDate(bill?.date || new Date().toISOString().split('T')[0]);
     setSbMethod(bill?.split_method || 'equal');
     setSbWalletId(bill?.wallet_id || wallets[0]?.id || '');
@@ -411,8 +417,12 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   };
 
   const handleSaveSplitBill = async () => {
-    const total = parseNumberString(sbTotal);
-    if (!sbTitle.trim() || !total || sbParticipants.length < 1) {
+    const subtotal = parseNumberString(sbTotal);
+    const cleanCharges = sbCharges
+      .map(c => ({ name: c.name.trim() || 'Biaya Lain', amount: parseNumberString(c.amount) }))
+      .filter(c => c.amount > 0);
+    const total = subtotal + cleanCharges.reduce((s, c) => s + c.amount, 0);
+    if (!sbTitle.trim() || !subtotal || sbParticipants.length < 1) {
       alert('Lengkapi judul, total biaya, dan minimal satu peserta lain.');
       return;
     }
@@ -437,7 +447,8 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
     const payload = {
       title: sbTitle.trim(),
       category: sbCategory.trim() || null,
-      total_amount: total,
+      total_amount: subtotal,
+      charges: cleanCharges,
       date: sbDate,
       split_method: sbMethod,
       note: sbNote.trim() || null,
@@ -464,6 +475,10 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
       alert(err.message);
     }
   };
+
+  const sbSubtotalValue = parseNumberString(sbTotal);
+  const sbChargesTotal = sbCharges.reduce((s, c) => s + parseNumberString(c.amount), 0);
+  const sbGrandTotal = sbSubtotalValue + sbChargesTotal;
 
   if (availableTabs.length === 0 || (availableTabs.length === 1 && availableTabs[0].id === 'riwayat')) {
     return (
@@ -665,6 +680,24 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                       </button>
                     </div>
                   </div>
+                  {Array.isArray(sb.charges) && sb.charges.length > 0 && (
+                    <div className="mb-3 bg-surface-container-low rounded-lg px-3 py-2 text-[11px] text-on-surface-variant flex flex-col gap-1">
+                      <div className="flex justify-between">
+                        <span>Subtotal</span>
+                        <span>{formatRp(sb.base_amount ?? sb.total_amount)}</span>
+                      </div>
+                      {sb.charges.map((c: any, i: number) => (
+                        <div key={i} className="flex justify-between">
+                          <span>{c.name}</span>
+                          <span>+ {formatRp(c.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between text-on-surface font-semibold pt-1 border-t border-outline-variant/40">
+                        <span>Total Tagihan</span>
+                        <span>{formatRp(sb.total_amount)}</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-col gap-1.5 border-t border-outline-variant/40 pt-3">
                     {(sb.participants || []).map((p: any) => (
                       <div key={p.id} className="flex justify-between items-center text-xs">
@@ -1165,7 +1198,65 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                 <option key={c.id} value={c.name}>{c.name}</option>
               ))}
             </select>
-            <input type="text" inputMode="numeric" placeholder="Total Biaya (Rp)" value={sbTotal ? formatNumberString(sbTotal) : ''} onChange={e => setSbTotal(e.target.value.replace(/\D/g, ''))} className={inputClass} />
+            <input type="text" inputMode="numeric" placeholder="Subtotal / Total Biaya (Rp)" value={sbTotal ? formatNumberString(sbTotal) : ''} onChange={e => setSbTotal(e.target.value.replace(/\D/g, ''))} className={inputClass} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-medium text-on-surface-variant">Pajak & Biaya Lain (opsional)</span>
+              <button
+                type="button"
+                onClick={() => setSbCharges(prev => [...prev, { name: '', amount: '' }])}
+                className="text-xs text-secondary hover:underline"
+              >
+                + Tambah Pajak / Biaya
+              </button>
+            </div>
+            {sbCharges.map((c, idx) => (
+              <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                <input
+                  type="text"
+                  placeholder="Nama (mis. Pajak 10%, Service, Tip)"
+                  value={c.name}
+                  onChange={e => {
+                    const next = [...sbCharges];
+                    next[idx].name = e.target.value;
+                    setSbCharges(next);
+                  }}
+                  className={`${inputClass} py-1.5 px-2 text-xs`}
+                />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Nominal (Rp)"
+                  value={c.amount ? formatNumberString(c.amount) : ''}
+                  onChange={e => {
+                    const next = [...sbCharges];
+                    next[idx].amount = e.target.value.replace(/\D/g, '');
+                    setSbCharges(next);
+                  }}
+                  className={`${inputClass} py-1.5 px-2 text-xs`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setSbCharges(prev => prev.filter((_, i) => i !== idx))}
+                  className="p-1 text-on-surface-variant hover:text-error"
+                  title="Hapus biaya"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+            ))}
+            {sbCharges.length === 0 && (
+              <p className="text-[11px] text-on-surface-variant">Tambahkan pajak restoran, service charge, tip, atau biaya lain.</p>
+            )}
+            {sbGrandTotal > 0 && (
+              <div className="bg-surface-container-low rounded-lg px-3 py-2 text-xs flex justify-between items-center">
+                <span className="text-on-surface-variant">
+                  Subtotal {formatRp(sbSubtotalValue)} + Biaya {formatRp(sbChargesTotal)}
+                </span>
+                <strong className="text-on-surface">Total {formatRp(sbGrandTotal)}</strong>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <select value={sbMethod} onChange={e => setSbMethod(e.target.value as any)} className={inputClass}>

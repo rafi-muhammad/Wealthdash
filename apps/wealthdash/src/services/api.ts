@@ -124,16 +124,36 @@ export const analyticsApi = {
     const qs = filters ? '?' + new URLSearchParams(cleanFilters as any) : '';
     return request<OverviewData>(`/analytics/overview${qs}`);
   },
-  cashflow: (range?: string, months = 6, dateFrom?: string, dateTo?: string) => {
+  cashflow: (range?: string, months = 6, dateFrom?: string, dateTo?: string, filters?: Partial<TransactionFilters>) => {
     const params = new URLSearchParams();
     if (range) params.set('range', range);
     else params.set('months', String(months));
     if (dateFrom) params.set('date_from', dateFrom);
     if (dateTo) params.set('date_to', dateTo);
+    if (filters) {
+      if (filters.type) params.set('type', filters.type);
+      if (filters.wallet_id) params.set('wallet_id', filters.wallet_id);
+      if (filters.category_id) params.set('category_id', filters.category_id);
+      if (filters.period) params.set('period', filters.period);
+      if (range !== 'custom') {
+        if (filters.date_from) params.set('date_from', filters.date_from);
+        if (filters.date_to) params.set('date_to', filters.date_to);
+      }
+    }
     return request<CashflowPoint[]>(`/analytics/cashflow?${params.toString()}`);
   },
-  categoryTrend: (months = 6) => {
-    return request<{ months: string[]; categories: { name: string; total: number; icon: string | null; logo_path: string | null }[]; rows: any[] }>(`/analytics/category-trend?months=${months}`);
+  categoryTrend: (months = 6, filters?: Partial<TransactionFilters>) => {
+    const params = new URLSearchParams();
+    params.set('months', String(months));
+    if (filters) {
+      if (filters.type) params.set('type', filters.type);
+      if (filters.wallet_id) params.set('wallet_id', filters.wallet_id);
+      if (filters.category_id) params.set('category_id', filters.category_id);
+      if (filters.period) params.set('period', filters.period);
+      if (filters.date_from) params.set('date_from', filters.date_from);
+      if (filters.date_to) params.set('date_to', filters.date_to);
+    }
+    return request<{ months: string[]; categories: { name: string; total: number; icon: string | null; logo_path: string | null }[]; rows: any[] }>(`/analytics/category-trend?${params.toString()}`);
   },
   topExpenses: (filters?: Partial<TransactionFilters>) => {
     const cleanFilters = filters ? Object.fromEntries(Object.entries(filters).filter(([_, v]) => v !== undefined)) : {};

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import ModalOverlay from './ModalOverlay';
-import { useApi, formatNumberString, parseNumberString } from '../../hooks/useApi';
+import { useApi, formatRp, formatNumberString, parseNumberString } from '../../hooks/useApi';
 import { walletsApi, categoriesApi, transactionsApi, obligationsApi, paylaterApi, splitBillsApi, peopleApi } from '../../services/api';
 import type { FeatureFlags } from '../../types';
 
@@ -46,6 +46,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
   const [sbParticipants, setSbParticipants] = useState<{ name: string; share: string }[]>([
     { name: '', share: '' },
   ]);
+  const [sbCharges, setSbCharges] = useState<{ name: string; amount: string }[]>([]);
 
   // PayLater state
   const [plAccountId, setPlAccountId] = useState('');
@@ -101,6 +102,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
       setSbMethod('equal');
       setSbPayer('self');
       setSbParticipants([{ name: '', share: '' }]);
+      setSbCharges([]);
       setPlAccountId('');
       setPlTitle('');
       setPlPrincipal('');
@@ -187,8 +189,12 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
           note: note || null,
         });
       } else if (otherActivity === 'split_bill') {
-        const total = parseNumberString(amount);
-        if (!sbTitle.trim() || !total) {
+        const subtotal = parseNumberString(amount);
+        const cleanCharges = sbCharges
+          .map(c => ({ name: c.name.trim() || 'Biaya Lain', amount: parseNumberString(c.amount) }))
+          .filter(c => c.amount > 0);
+        const total = subtotal + cleanCharges.reduce((s, c) => s + c.amount, 0);
+        if (!sbTitle.trim() || !subtotal) {
           alert('Lengkapi nama patungan dan total biaya.');
           setSaving(false);
           return;
@@ -206,7 +212,8 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
         await splitBillsApi.create({
           title: sbTitle.trim(),
           category: sbCategory.trim() || null,
-          total_amount: total,
+          total_amount: subtotal,
+          charges: cleanCharges,
           date,
           split_method: sbMethod,
           note: note || null,
@@ -496,8 +503,61 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
               </select>
             </div>
             <div>
-              <label className={labelClass}>Total Biaya</label>
+              <label className={labelClass}>Subtotal / Total Biaya</label>
               <input type="text" inputMode="numeric" value={amount ? formatNumberString(amount) : ''} onChange={e => setAmount(e.target.value.replace(/\D/g, ''))} placeholder="0" className={inputClass} />
+            </div>
+          </div>
+          <div>
+            <div className="flex justify-between items-center mb-1.5">
+              <label className={labelClass + ' mb-0'}>Pajak & Biaya Lain (opsional)</label>
+              <button
+                type="button"
+                onClick={() => setSbCharges(prev => [...prev, { name: '', amount: '' }])}
+                className="text-xs text-secondary hover:underline"
+              >
+                + Tambah Pajak / Biaya
+              </button>
+            </div>
+            <div className="flex flex-col gap-2">
+              {sbCharges.map((c, idx) => (
+                <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nama (mis. Pajak 10%, Service, Tip)"
+                    value={c.name}
+                    onChange={e => { const next = [...sbCharges]; next[idx].name = e.target.value; setSbCharges(next); }}
+                    className={`${inputClass} py-2 text-xs`}
+                  />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Nominal (Rp)"
+                    value={c.amount ? formatNumberString(c.amount) : ''}
+                    onChange={e => { const next = [...sbCharges]; next[idx].amount = e.target.value.replace(/\D/g, ''); setSbCharges(next); }}
+                    className={`${inputClass} py-2 text-xs`}
+                  />
+                  <button type="button" onClick={() => setSbCharges(prev => prev.filter((_, i) => i !== idx))} className="p-1 text-on-surface-variant hover:text-error" title="Hapus biaya">
+                    <span className="material-symbols-outlined text-[18px]">close</span>
+                  </button>
+                </div>
+              ))}
+              {sbCharges.length === 0 && (
+                <p className="text-[11px] text-on-surface-variant">Tambahkan pajak restoran, service charge, tip, atau biaya lain.</p>
+              )}
+              {(() => {
+                const subtotal = parseNumberString(amount);
+                const chargesTotal = sbCharges.reduce((s, c) => s + parseNumberString(c.amount), 0);
+                const grand = subtotal + chargesTotal;
+                if (grand <= 0) return null;
+                return (
+                  <div className="bg-surface-container-low rounded-lg px-3 py-2 text-xs flex justify-between items-center">
+                    <span className="text-on-surface-variant">
+                      Subtotal {formatRp(subtotal)} + Biaya {formatRp(chargesTotal)}
+                    </span>
+                    <strong className="text-on-surface">Total {formatRp(grand)}</strong>
+                  </div>
+                );
+              })()}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
