@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useApi, formatRp } from '../hooks/useApi';
-import { budgetsApi, walletsApi, settingsApi } from '../services/api';
+import { budgetsApi, walletsApi, settingsApi, subscriptionsApi, paylaterApi } from '../services/api';
 import type { Budget, FeatureFlags } from '../types';
 import AnggaranFormModal from '../components/modals/AnggaranFormModal';
 import WalletPickerModal from '../components/modals/WalletPickerModal';
 import SubscriptionManager from '../components/SubscriptionManager';
 import PaylaterSchedule from '../components/PaylaterSchedule';
+import { PieChart, Pie, Cell, Tooltip } from 'recharts';
 
 interface AnggaranProps {
   onOpenTransaction?: () => void;
@@ -14,22 +15,35 @@ interface AnggaranProps {
   features?: FeatureFlags;
 }
 
-type AnggaranTab = 'anggaran' | 'subscription' | 'cicilan';
+type AnggaranTab = 'ringkasan' | 'anggaran' | 'subscription' | 'cicilan';
 
 const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps) => {
   const { data: budgetsData, refetch } = useApi(() => budgetsApi.list(), []);
   const { data: walletsData } = useApi(() => walletsApi.list(), []);
   const { data: settingsData } = useApi(() => settingsApi.get(), []);
 
-  const [activeTab, setActiveTab] = useState<AnggaranTab>('anggaran');
+  const canSubscriptions = !!features && (features.subscriptions || features.recurring_templates);
+  const canPaylater = !!features && features.paylater;
+
+  const { data: subsData } = useApi(
+    () => (canSubscriptions ? subscriptionsApi.list() : Promise.resolve([])),
+    [canSubscriptions]
+  );
+  const { data: paylaterAccountsData } = useApi(
+    () => (canPaylater ? paylaterApi.accounts() : Promise.resolve([])),
+    [canPaylater]
+  );
+  const { data: paylaterInstallmentsData } = useApi(
+    () => (canPaylater ? paylaterApi.installments() : Promise.resolve([])),
+    [canPaylater]
+  );
+
+  const [activeTab, setActiveTab] = useState<AnggaranTab>('ringkasan');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'bill' | 'wishlist'>('bill');
   const [editItem, setEditItem] = useState<any>(null);
   const [selectedItemForWallet, setSelectedItemForWallet] = useState<Budget | null>(null);
   const [isWalletPickerOpen, setIsWalletPickerOpen] = useState(false);
-
-  const canSubscriptions = !!features && (features.subscriptions || features.recurring_templates);
-  const canPaylater = !!features && features.paylater;
 
   const handleOpenForm = (mode: 'bill' | 'wishlist', item?: any) => {
     setFormMode(mode);
@@ -110,7 +124,59 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
   const wallets = walletsData?.wallets || [];
   const walletName = (id?: string | null) => wallets.find((w: any) => w.id === id)?.name;
 
+  // ── Dashboard data ────────────────────────────────────────
+  const subscriptions = subsData || [];
+  const activeSubscriptions = subscriptions.filter((s: any) => s.kind === 'subscription' && s.is_active !== 0);
+  const activeTemplates = subscriptions.filter((s: any) => s.kind === 'recurring_template' && s.is_active !== 0);
+  const monthlyCost = (sub: any) => {
+    if (sub.billing_cycle === 'yearly') return Math.round(sub.price / 12);
+    if (sub.billing_cycle === 'weekly') return Math.round((sub.price * 52) / 12);
+    return sub.price;
+  };
+  const subscriptionMonthlyTotal = activeSubscriptions.reduce((s: number, sub: any) => s + monthlyCost(sub), 0);
+  const templateMonthlyTotal = activeTemplates.reduce((s: number, sub: any) => s + monthlyCost(sub), 0);
+  const paylaterAccounts = paylaterAccountsData || [];
+  const paylaterInstallments = paylaterInstallmentsData || [];
+  const paylaterUnpaidTotal = paylaterAccounts.reduce((s: number, a: any) => s + (a.unpaid_total || 0), 0);
+  const paylaterDueThisMonth = paylaterAccounts.reduce((s: number, a: any) => s + (a.due_this_month || 0), 0);
+  const upcomingInstallments = paylaterInstallments
+    .filter((i: any) => i.status !== 'paid')
+    .sort((a: any, b: any) => String(a.due_date).localeCompare(String(b.due_date)));
+
+  const totalBills = bills.reduce((s: number, b: any) => s + b.estimate, 0);
+  const paidBillsTotal = paidBills.reduce((s: number, b: any) => s + b.estimate, 0);
+  const remainingBillsTotal = totalBills - paidBillsTotal;
+  const billProgress = totalBills > 0 ? Math.round((paidBillsTotal / totalBills) * 100) : 0;
+  const wishlistTotal = activeWishlist.reduce((s: number, w: any) => s + w.estimate, 0);
+
+  const wajibTotal = bills.filter((b: any) => b.type === 'wajib').reduce((s: number, b: any) => s + b.estimate, 0);
+  const langgananTotal = bills.filter((b: any) => b.type === 'langganan').reduce((s: number, b: any) => s + b.estimate, 0);
+  const recurringTotal = subscriptionMonthlyTotal + templateMonthlyTotal;
+
+  const composition = useMemo(() => {
+    const items = [
+      { name: 'Tagihan Wajib', value: wajibTotal, color: '#0284c7' },
+      { name: 'Langganan', value: langgananTotal, color: '#6366f1' },
+      { name: canSubscriptions ? 'Subscription' : null, value: canSubscriptions ? recurringTotal : 0, color: '#10b981' },
+      { name: canPaylater ? 'Cicilan Bulan Ini' : null, value: canPaylater ? paylaterDueThisMonth : 0, color: '#f59e0b' },
+      { name: 'Wishlist', value: wishlistTotal, color: '#ec4899' },
+    ].filter((i): i is { name: string; value: number; color: string } => !!i.name && i.value > 0);
+    return items;
+  }, [wajibTotal, langgananTotal, recurringTotal, paylaterDueThisMonth, wishlistTotal, canSubscriptions, canPaylater]);
+
+  const compositionTotal = composition.reduce((s, i) => s + i.value, 0);
+
+  const upcomingBills = useMemo(() => {
+    return unpaidBills
+      .filter((b: any) => !!b.due_date)
+      .sort((a: any, b: any) => String(a.due_date).localeCompare(String(b.due_date)))
+      .slice(0, 4);
+  }, [unpaidBills]);
+
+  const today = new Date().toISOString().split('T')[0];
+
   const tabs: { id: AnggaranTab; label: string; icon: string }[] = [
+    { id: 'ringkasan', label: 'Ringkasan', icon: 'dashboard' },
     { id: 'anggaran', label: 'Tagihan & Wishlist', icon: 'event_repeat' },
     ...(canSubscriptions ? [{ id: 'subscription' as AnggaranTab, label: 'Subscription & Berulang', icon: 'autorenew' }] : []),
     ...(canPaylater ? [{ id: 'cicilan' as AnggaranTab, label: 'Cicilan PayLater', icon: 'credit_score' }] : []),
@@ -189,7 +255,7 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
           <h2 className="font-display-lg-mobile md:font-display-lg text-display-lg-mobile md:text-display-lg text-on-surface">Anggaran & Rencana</h2>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
             <p className="font-body-md text-body-md text-on-surface-variant">
-              Kelola pengeluaran rutin, tagihan, cicilan, subscription, dan wishlist Anda.
+              Ringkasan seluruh rencana, tagihan rutin, subscription, cicilan, dan wishlist Anda.
             </p>
             {budgetsData?.period && (
               <div className="flex items-center gap-1.5 bg-[#f0f9ff] text-[#0284c7] px-2.5 py-1 rounded-full text-secondary font-semibold text-[13px] border border-[#bae6fd]">
@@ -199,24 +265,22 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
             )}
           </div>
         </div>
-        {activeTab === 'anggaran' && (
-          <div className="flex gap-3">
-            <button
-              onClick={() => handleOpenForm('wishlist')}
-              className="flex items-center gap-2 bg-surface-container border border-outline-variant text-on-surface px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-surface-container-high transition-colors shadow-sm"
-            >
-              <span className="material-symbols-outlined text-[18px]">add_task</span>
-              Wishlist Baru
-            </button>
-            <button
-              onClick={() => handleOpenForm('bill')}
-              className="flex items-center gap-2 bg-secondary text-on-secondary px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-secondary-container hover:text-on-secondary-container transition-colors shadow-sm"
-            >
-              <span className="material-symbols-outlined text-[18px]">add_circle</span>
-              Tagihan Baru
-            </button>
-          </div>
-        )}
+        <div className="flex gap-3">
+          <button
+            onClick={() => handleOpenForm('wishlist')}
+            className="flex items-center gap-2 bg-surface-container border border-outline-variant text-on-surface px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-surface-container-high transition-colors shadow-sm"
+          >
+            <span className="material-symbols-outlined text-[18px]">add_task</span>
+            Wishlist Baru
+          </button>
+          <button
+            onClick={() => handleOpenForm('bill')}
+            className="flex items-center gap-2 bg-secondary text-on-secondary px-4 py-2 rounded-lg font-label-caps text-label-caps hover:bg-secondary-container hover:text-on-secondary-container transition-colors shadow-sm"
+          >
+            <span className="material-symbols-outlined text-[18px]">add_circle</span>
+            Tagihan Baru
+          </button>
+        </div>
       </header>
 
       {/* Tabs */}
@@ -236,6 +300,246 @@ const Anggaran = ({ onOpenObligations, onDataChanged, features }: AnggaranProps)
           </button>
         ))}
       </div>
+
+      {activeTab === 'ringkasan' && (
+        <div className="flex flex-col gap-6">
+          {/* Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Total Tagihan Bulan Ini</span>
+                <span className="material-symbols-outlined text-secondary text-[20px]">request_quote</span>
+              </div>
+              <p className="font-display-md text-2xl font-bold text-on-surface mt-2">{formatRp(totalBills)}</p>
+              <div className="mt-3 h-2 rounded-full bg-surface-container overflow-hidden">
+                <div className="h-full rounded-full bg-secondary transition-all" style={{ width: `${billProgress}%` }} />
+              </div>
+              <p className="text-[11px] text-on-surface-variant mt-2">
+                Terbayar {formatRp(paidBillsTotal)} ({billProgress}%) • Sisa <strong className="text-on-surface">{formatRp(remainingBillsTotal)}</strong>
+              </p>
+            </div>
+
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Subscription / Bulan</span>
+                <span className="material-symbols-outlined text-[#10b981] text-[20px]">autorenew</span>
+              </div>
+              <p className="font-display-md text-2xl font-bold text-on-surface mt-2">{formatRp(recurringTotal)}</p>
+              <p className="text-[11px] text-on-surface-variant mt-2">
+                {activeSubscriptions.length} subscription aktif
+                {activeTemplates.length > 0 ? ` • ${activeTemplates.length} template berulang (${formatRp(templateMonthlyTotal)})` : ''}
+              </p>
+            </div>
+
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Sisa Cicilan PayLater</span>
+                <span className="material-symbols-outlined text-[#f59e0b] text-[20px]">credit_score</span>
+              </div>
+              <p className="font-display-md text-2xl font-bold text-on-surface mt-2">{formatRp(paylaterUnpaidTotal)}</p>
+              <p className="text-[11px] text-on-surface-variant mt-2">
+                Jatuh tempo bulan ini: <strong className="text-on-surface">{formatRp(paylaterDueThisMonth)}</strong> • {upcomingInstallments.length} cicilan tersisa
+              </p>
+            </div>
+
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Wishlist Aktif</span>
+                <span className="material-symbols-outlined text-[#ec4899] text-[20px]">shopping_cart_checkout</span>
+              </div>
+              <p className="font-display-md text-2xl font-bold text-on-surface mt-2">{formatRp(wishlistTotal)}</p>
+              <p className="text-[11px] text-on-surface-variant mt-2">
+                {activeWishlist.length} item aktif • {boughtWishlist.length} sudah terbeli
+              </p>
+            </div>
+          </div>
+
+          {/* Composition + Progress */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="font-title-md text-base font-semibold text-on-surface">Komposisi Rencana Bulanan</h3>
+                <button onClick={() => setActiveTab('anggaran')} className="text-secondary text-xs font-medium hover:underline flex items-center gap-1">
+                  Rincian <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                </button>
+              </div>
+              {composition.length > 0 ? (
+                <div className="flex flex-col items-center gap-4">
+                  <div className="relative w-[190px] h-[180px] shrink-0">
+                    <PieChart width={190} height={180}>
+                      <Pie data={composition} cx={95} cy={90} innerRadius={52} outerRadius={78} paddingAngle={2} dataKey="value" stroke="none" isAnimationActive={false}>
+                        {composition.map((item, idx) => <Cell key={idx} fill={item.color} />)}
+                      </Pie>
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (active && payload && payload.length) {
+                            const data = payload[0].payload;
+                            return (
+                              <div className="bg-surface-container-lowest border border-outline-variant p-2 rounded-lg shadow-md text-xs">
+                                <p className="font-semibold" style={{ color: data.color }}>{data.name}</p>
+                                <p className="text-on-surface">{formatRp(data.value)}</p>
+                              </div>
+                            );
+                          }
+                          return null;
+                        }}
+                      />
+                    </PieChart>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="font-label-caps text-[9px] text-on-surface-variant uppercase">Total</span>
+                      <span className="text-sm font-bold text-on-surface">{formatRp(compositionTotal)}</span>
+                    </div>
+                  </div>
+                  <div className="flex-1 w-full flex flex-col gap-2">
+                    {composition.map(item => (
+                      <div key={item.name} className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                          <span className="text-on-surface">{item.name}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="font-semibold text-on-surface">{formatRp(item.value)}</span>
+                          <span className="text-on-surface-variant ml-1.5">{compositionTotal > 0 ? Math.round((item.value / compositionTotal) * 100) : 0}%</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
+                  <span className="material-symbols-outlined text-on-surface-variant text-[36px]">donut_large</span>
+                  <p className="text-sm text-on-surface-variant mt-2">Belum ada rencana pengeluaran untuk bulan ini.</p>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-title-md text-base font-semibold text-on-surface">Tagihan Belum Dibayar</h3>
+                <span className="bg-error/10 text-error font-data-sm px-2 py-0.5 rounded-md text-[11px]">{unpaidBills.length} item</span>
+              </div>
+              {unpaidBills.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center py-6 text-center">
+                  <span className="material-symbols-outlined text-primary text-[32px]">task_alt</span>
+                  <p className="text-sm text-on-surface-variant mt-2">Semua tagihan bulan ini sudah dibayar.</p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {upcomingBills.length > 0 && (
+                    <div className="text-[11px] font-label-caps text-on-surface-variant uppercase">Jatuh Tempo Terdekat</div>
+                  )}
+                  {upcomingBills.map((b: any) => (
+                    <div key={b.id} className="flex items-center justify-between gap-3 bg-surface-container-low rounded-xl px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-on-surface truncate">{b.name}</p>
+                        <p className={`text-[11px] ${b.due_date < today ? 'text-error' : 'text-on-surface-variant'}`}>
+                          Tempo {b.due_date}{b.due_date < today ? ' • Terlambat' : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-sm font-semibold text-on-surface">{formatRp(b.estimate)}</span>
+                        <button
+                          onClick={() => handleToggleStatus(b)}
+                          className="px-2.5 py-1 rounded-lg bg-secondary text-on-secondary font-label-caps text-[10px]"
+                        >
+                          Bayar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {upcomingBills.length === 0 && (
+                    <p className="text-xs text-on-surface-variant">Tagihan belum diatur tanggal jatuh temponya.</p>
+                  )}
+                  {unpaidBills.length > upcomingBills.length && (
+                    <button onClick={() => setActiveTab('anggaran')} className="text-xs text-secondary font-medium hover:underline text-left mt-1">
+                      Lihat {unpaidBills.length - upcomingBills.length} tagihan lainnya →
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm flex flex-col">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-title-md text-base font-semibold text-on-surface">Jadwal Terdekat</h3>
+                {canPaylater && (
+                  <button onClick={() => setActiveTab('cicilan')} className="text-secondary text-xs font-medium hover:underline flex items-center gap-1">
+                    Cicilan <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                  </button>
+                )}
+              </div>
+              {upcomingInstallments.length === 0 && upcomingBills.length === 0 ? (
+                <p className="text-sm text-on-surface-variant">Tidak ada jadwal pembayaran mendatang.</p>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {upcomingInstallments.slice(0, 4).map((inst: any) => (
+                    <button
+                      key={inst.id}
+                      onClick={() => setActiveTab('cicilan')}
+                      className="flex items-center justify-between gap-3 bg-surface-container-low rounded-xl px-3 py-2.5 text-left hover:bg-surface-container transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-on-surface truncate">{inst.purchase_title} ({inst.installment_no}/{inst.tenor})</p>
+                        <p className={`text-[11px] ${inst.due_date < today ? 'text-error' : 'text-on-surface-variant'}`}>
+                          {inst.provider} • Tempo {inst.due_date}{inst.due_date < today ? ' • Terlambat' : ''}
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold text-on-surface shrink-0">{formatRp(inst.total_due - inst.paid_amount)}</span>
+                    </button>
+                  ))}
+                  {canSubscriptions && activeSubscriptions.length > 0 && (
+                    <div className="mt-1 pt-2 border-t border-outline-variant/40">
+                      <div className="text-[11px] font-label-caps text-on-surface-variant uppercase mb-2">Subscription Aktif</div>
+                      <div className="flex flex-col gap-1.5">
+                        {activeSubscriptions.slice(0, 3).map((sub: any) => (
+                          <button
+                            key={sub.id}
+                            onClick={() => setActiveTab('subscription')}
+                            className="flex items-center justify-between gap-2 text-xs text-left hover:text-secondary"
+                          >
+                            <span className="text-on-surface truncate">{sub.name}</span>
+                            <span className="text-on-surface-variant shrink-0">{formatRp(monthlyCost(sub))}/bln</span>
+                          </button>
+                        ))}
+                        {activeSubscriptions.length > 3 && (
+                          <button onClick={() => setActiveTab('subscription')} className="text-xs text-secondary text-left hover:underline">
+                            Lihat semua subscription →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Wishlist highlight */}
+          <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-title-md text-base font-semibold text-on-surface">Wishlist Aktif</h3>
+              <button onClick={() => setActiveTab('anggaran')} className="text-secondary text-xs font-medium hover:underline flex items-center gap-1">
+                Kelola Wishlist <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </button>
+            </div>
+            {activeWishlist.length === 0 ? (
+              <p className="text-sm text-on-surface-variant">Belum ada wishlist aktif. Tambahkan barang yang ingin Anda beli agar lebih terencana.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {activeWishlist.slice(0, 6).map((w: any) => (
+                  <div key={w.id} className="flex items-center justify-between gap-3 bg-surface-container-low rounded-xl px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-on-surface truncate">{w.name}</p>
+                      {w.category && <span className="text-[11px] text-on-surface-variant">{w.category}</span>}
+                    </div>
+                    <span className="text-sm font-semibold text-on-surface shrink-0">{formatRp(w.estimate)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {activeTab === 'anggaran' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
