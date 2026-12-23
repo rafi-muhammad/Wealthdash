@@ -170,9 +170,7 @@ const DepositDetailModal = ({ isOpen, onClose, depositId, bankLogo, canManage, o
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {bankLogo ? (
-                <div className="w-11 h-11 rounded-xl border border-outline-variant/40 overflow-hidden bg-white flex items-center justify-center p-1 shrink-0">
-                  <img src={bankLogo} alt={detail.bank_name} className="w-full h-full object-contain" />
-                </div>
+                <img src={bankLogo} alt={detail.bank_name} className="w-11 h-11 rounded-2xl object-cover border border-outline-variant/40 shrink-0" />
               ) : (
                 <div className="w-11 h-11 rounded-xl bg-surface-container flex items-center justify-center text-on-surface-variant shrink-0">
                   <span className="material-symbols-outlined" style={{ fontSize: '22px' }}>savings</span>

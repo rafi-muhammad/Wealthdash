@@ -60,9 +60,13 @@ const DepositFormModal = ({ isOpen, onClose, editData, wallets, taxRules, deposi
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Dompet sumber dana hanya dari bank yang sedang dibuka.
+  // Dompet sumber dan tujuan hanya dari bank yang sedang dibuka.
   const sourceWallets = useMemo(
-    () => wallets.filter(w => (!bankId || w.bank_id === bankId || (editData && w.id === editData.source_wallet_id))),
+    () => wallets.filter(w => (
+      !bankId ||
+      w.bank_id === bankId ||
+      (editData && (w.id === editData.source_wallet_id || w.id === editData.destination_wallet_id))
+    )),
     [wallets, bankId, editData]
   );
 
@@ -118,7 +122,7 @@ const DepositFormModal = ({ isOpen, onClose, editData, wallets, taxRules, deposi
       setNextRate('');
       const defaultSource = sourceWallets[0]?.id || '';
       setSourceWalletId(defaultSource);
-      setDestinationWalletId(defaultSource || wallets[0]?.id || '');
+      setDestinationWalletId(defaultSource);
       setTaxMode('auto');
       setManualTaxRate('');
       setNote('');
@@ -190,7 +194,7 @@ const DepositFormModal = ({ isOpen, onClose, editData, wallets, taxRules, deposi
     }
     const source = sourceWallets.find(w => w.id === sourceWalletId);
     if (!source) return setErrorMsg('Pilih dompet sumber dana dari bank ini.');
-    if (!destinationWalletId) return setErrorMsg('Pilih dompet tujuan pencairan.');
+    if (!sourceWallets.some(w => w.id === destinationWalletId)) return setErrorMsg('Pilih dompet tujuan pencairan dari bank ini.');
     const available = source.balance + (editData && editData.source_wallet_id === sourceWalletId ? Number(editData.principal || 0) : 0);
     if (available < parsedPrincipal) {
       return setErrorMsg(`Saldo ${walletLabel(source)} tidak mencukupi (tersedia ${formatRp(available)}).`);
@@ -338,14 +342,14 @@ const DepositFormModal = ({ isOpen, onClose, editData, wallets, taxRules, deposi
               <p className="text-[11px] text-on-surface-variant mt-1">Hanya dompet dari bank ini. Saldo dompet sumber berkurang saat deposito dibuat (transfer antar-aset, bukan pengeluaran).</p>
             </div>
             <div>
-              <label className={labelClass}>Dompet Tujuan Pencairan</label>
+              <label className={labelClass}>Dompet Tujuan Pencairan ({defaultBankName || 'bank ini'})</label>
               <select value={destinationWalletId} onChange={e => setDestinationWalletId(e.target.value)} className={inputClass}>
                 <option value="">-- Pilih Dompet --</option>
-                {wallets.map(w => (
+                {sourceWallets.map(w => (
                   <option key={w.id} value={w.id}>{walletLabel(w)} ({formatRp(w.balance)})</option>
                 ))}
               </select>
-              <p className="text-[11px] text-on-surface-variant mt-1">Pokok dan bunga bersih masuk ke dompet ini saat cair atau diperpanjang.</p>
+              <p className="text-[11px] text-on-surface-variant mt-1">Hanya dompet dari bank ini. Pokok dan bunga bersih masuk ke dompet ini saat cair atau diperpanjang.</p>
             </div>
           </div>
         </section>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApi, formatRp, formatRpShort } from '../hooks/useApi';
-import { banksApi, walletsApi } from '../services/api';
+import { banksApi, walletsApi, depositsApi } from '../services/api';
 import type { Wallet } from '../types';
 import WalletCard from '../components/WalletCard';
 import WalletFormModal from '../components/modals/WalletFormModal';
@@ -26,6 +26,7 @@ const badgeTextMap: Record<string, string> = { liquid: 'text-on-surface-variant'
 const BankDetail = ({ bankId, onBack, onSelectWallet }: BankDetailProps) => {
   const { data: walletsData, refetch: refetchWallets } = useApi(() => walletsApi.list(), []);
   const { data: banksData, refetch: refetchBanks } = useApi(() => banksApi.list(), []);
+  const { data: depositsData, refetch: refetchDeposits } = useApi(() => depositsApi.list(), []);
 
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
   const [walletEditData, setWalletEditData] = useState<any>(null);
@@ -50,10 +51,16 @@ const BankDetail = ({ bankId, onBack, onSelectWallet }: BankDetailProps) => {
   const totalBalance = bankWallets.reduce((sum, w) => sum + Number(w.balance || 0), 0);
   const depositEnabled = Number(bank.deposit_enabled) === 1;
   const depositsPrincipal = Number(walletsData?.depositsPrincipal || 0);
+  const hasOpenDeposit = (depositsData?.deposits || []).some((d: any) =>
+    (d.status === 'active' || d.status === 'matured') &&
+    (d.bank_id === bank.id || (!d.bank_id && String(d.bank_name || '').toLowerCase() === bank.name.toLowerCase()))
+  );
+  const showDepositSection = depositEnabled || hasOpenDeposit;
 
   const refreshAll = () => {
     refetchWallets();
     refetchBanks();
+    refetchDeposits();
   };
 
   const handleToggleDeposit = async () => {
@@ -193,9 +200,7 @@ const BankDetail = ({ bankId, onBack, onSelectWallet }: BankDetailProps) => {
         <div className="flex items-center justify-between gap-4 bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
           <div className="flex items-start gap-3">
             {bank.logo_path ? (
-              <div className="w-10 h-10 rounded-xl border border-outline-variant/40 overflow-hidden bg-white flex items-center justify-center p-1 shrink-0">
-                <img src={bank.logo_path} alt={bank.name} className="w-full h-full object-contain" />
-              </div>
+              <img src={bank.logo_path} alt={bank.name} className="w-10 h-10 rounded-xl object-cover border border-outline-variant/40 shrink-0" />
             ) : (
               <span className="material-symbols-outlined text-secondary mt-0.5">savings</span>
             )}
@@ -228,16 +233,18 @@ const BankDetail = ({ bankId, onBack, onSelectWallet }: BankDetailProps) => {
         {errorMsg && <p className="text-xs text-error bg-error-container/20 border border-error/30 rounded-lg px-3 py-2">{errorMsg}</p>}
 
         {/* Bagian Deposito */}
-        <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 md:p-6 shadow-sm">
-          <DepositManager
-            bankId={bank.id}
-            bankName={bank.name}
-            bankLogo={bank.logo_path}
-            enabled={depositEnabled}
-            wallets={allWallets}
-            onRefreshWallets={refreshAll}
-          />
-        </div>
+        {showDepositSection && (
+          <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 md:p-6 shadow-sm">
+            <DepositManager
+              bankId={bank.id}
+              bankName={bank.name}
+              bankLogo={bank.logo_path}
+              enabled={depositEnabled}
+              wallets={allWallets}
+              onRefreshWallets={refreshAll}
+            />
+          </div>
+        )}
       </div>
 
       <WalletFormModal

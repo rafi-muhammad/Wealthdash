@@ -112,9 +112,7 @@ const DepositManager = ({ bankId, bankName, bankLogo, enabled, wallets, onRefres
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">
           {bankLogo ? (
-            <div className="w-9 h-9 rounded-xl border border-outline-variant/40 overflow-hidden bg-white flex items-center justify-center p-1 shrink-0">
-              <img src={bankLogo} alt={bankName} className="w-full h-full object-contain" />
-            </div>
+            <img src={bankLogo} alt={bankName} className="w-10 h-10 rounded-xl object-cover border border-outline-variant/40 shrink-0" />
           ) : (
             <div className="w-9 h-9 rounded-xl bg-primary-fixed text-on-primary-fixed flex items-center justify-center">
               <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>savings</span>
@@ -193,9 +191,7 @@ const DepositManager = ({ bankId, bankName, bankLogo, enabled, wallets, onRefres
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {bankLogo ? (
-                    <div className="w-9 h-9 rounded-xl border border-outline-variant/40 overflow-hidden bg-white flex items-center justify-center p-1 shrink-0">
-                      <img src={bankLogo} alt={dep.bank_name} className="w-full h-full object-contain" />
-                    </div>
+                    <img src={bankLogo} alt={dep.bank_name} className="w-10 h-10 rounded-xl object-cover border border-outline-variant/40 shrink-0" />
                   ) : (
                     <div className="w-9 h-9 rounded-xl bg-surface-container flex items-center justify-center text-on-surface-variant shrink-0">
                       <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>savings</span>
