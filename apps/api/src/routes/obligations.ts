@@ -13,6 +13,20 @@ function computeStatus(paid: number, total: number): 'unpaid' | 'partial' | 'pai
   return paid > 0 ? 'partial' : 'unpaid';
 }
 
+/** Kewajiban yang dibuat otomatis oleh fitur lain harus dikelola dari menu sumbernya. */
+function managedSourceMessage(ob: any): string {
+  if (ob.source_type === 'split_bill') {
+    return 'Data ini berasal dari patungan. Ubah atau hapus melalui kartu Patungan agar transaksi terkait ikut terkelola.';
+  }
+  if (ob.source_type === 'paylater') {
+    return 'Hapus atau ubah melalui daftar pembelian PayLater di halaman Transaksi agar jadwal cicilan dan transaksi terkait ikut terkelola.';
+  }
+  if (ob.source_type === 'subscription') {
+    return 'Hapus atau ubah melalui tagihan periode Subscription di halaman Anggaran agar seluruh anggota periode ikut terkelola.';
+  }
+  return 'Data ini dibuat otomatis oleh fitur lain. Kelola melalui menu sumbernya.';
+}
+
 // GET /api/obligations/summary — Ringkasan untuk Dashboard
 router.get('/summary', (_req, res) => {
   const today = new Date().toISOString().split('T')[0];
@@ -217,6 +231,10 @@ router.put('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM obligations WHERE id = ?').get(req.params.id) as any;
   if (!existing) {
     res.status(404).json(errorResponse('Kewajiban tidak ditemukan'));
+    return;
+  }
+  if (existing.source_type !== 'personal') {
+    res.status(400).json(errorResponse(managedSourceMessage(existing)));
     return;
   }
 
@@ -490,12 +508,8 @@ router.delete('/:id', (req, res) => {
     res.status(404).json(errorResponse('Kewajiban tidak ditemukan'));
     return;
   }
-  if (existing.source_type === 'paylater') {
-    res.status(400).json(errorResponse('Hapus melalui daftar pembelian PayLater di halaman Transaksi agar jadwal cicilan dan transaksi terkait ikut dibalik.'));
-    return;
-  }
-  if (existing.source_type === 'subscription') {
-    res.status(400).json(errorResponse('Hapus melalui tagihan periode Subscription di halaman Anggaran agar seluruh anggota periode ikut dibalik.'));
+  if (existing.source_type !== 'personal') {
+    res.status(400).json(errorResponse(managedSourceMessage(existing)));
     return;
   }
 

@@ -244,6 +244,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const [obEditSourceType, setObEditSourceType] = useState<string | null>(null);
 
   const openObligationModal = (direction: 'debt' | 'receivable', existing?: any) => {
+    if (existing && existing.source_type !== 'personal') return;
     setObModalDir(direction);
     setObEditId(existing?.id || null);
     setObCounterparty(existing?.counterparty || '');
@@ -305,6 +306,10 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   };
 
   const handleDeleteObligation = async (ob: any) => {
+    if (ob.source_type !== 'personal') {
+      alert(`Data ini berasal dari ${sourceLabelMap[ob.source_type] || 'fitur lain'}. Ubah atau hapus melalui menu sumbernya.`);
+      return;
+    }
     const hasPayments = ob.payment_count > 0 || ob.paid_amount > 0;
     const message = hasPayments
       ? `Hapus "${ob.title}"? Riwayat pembayaran dan transaksi terkait akan dibalik dan saldo dompet dihitung ulang.`
@@ -665,20 +670,31 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                           {isDebt ? 'Bayar' : 'Terima'}
                         </button>
                       )}
-                      <button
-                        onClick={() => openObligationModal(direction, d)}
-                        className="p-1.5 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded"
-                        title="Edit"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">edit</span>
-                      </button>
-                      <button
-                        onClick={() => handleDeleteObligation(d)}
-                        className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded"
-                        title="Hapus"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">delete</span>
-                      </button>
+                      {d.source_type === 'personal' ? (
+                        <>
+                          <button
+                            onClick={() => openObligationModal(direction, d)}
+                            className="p-1.5 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded"
+                            title="Edit"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">edit</span>
+                          </button>
+                          <button
+                            onClick={() => handleDeleteObligation(d)}
+                            className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded"
+                            title="Hapus"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">delete</span>
+                          </button>
+                        </>
+                      ) : (
+                        <span
+                          className="p-1.5 text-on-surface-variant/60 cursor-help"
+                          title={`Dibuat otomatis dari ${sourceLabelMap[d.source_type] || 'fitur lain'}. Kelola melalui menu sumbernya.`}
+                        >
+                          <span className="material-symbols-outlined text-[18px]">lock</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -1280,24 +1296,33 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
               )}
             </div>
 
+            {detailData.source_type !== 'personal' && (
+              <p className="text-[11px] text-on-surface-variant bg-surface-container-low rounded-lg px-3 py-2">
+                Data ini dibuat otomatis dari {sourceLabelMap[detailData.source_type] || 'fitur lain'}. Edit atau hapus melalui menu sumbernya.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2 justify-end">
-              <button
-                onClick={() => { const d = detailData; setDetailData(null); openObligationModal(d.direction, d); }}
-                className={secondaryBtn}
-              >
-                Edit
-              </button>
+              {detailData.source_type === 'personal' && (
+                <button
+                  onClick={() => { const d = detailData; setDetailData(null); openObligationModal(d.direction, d); }}
+                  className={secondaryBtn}
+                >
+                  Edit
+                </button>
+              )}
               {detailData.status !== 'paid' && (
                 <button onClick={() => { const d = detailData; setDetailData(null); openPay(d); }} className={primaryBtn}>
                   Bayar / Terima
                 </button>
               )}
-              <button
-                onClick={() => handleDeleteObligation(detailData)}
-                className="px-4 py-2.5 rounded-lg border border-error/40 text-error hover:bg-error/10 font-label-caps text-label-caps"
-              >
-                Hapus
-              </button>
+              {detailData.source_type === 'personal' && (
+                <button
+                  onClick={() => handleDeleteObligation(detailData)}
+                  className="px-4 py-2.5 rounded-lg border border-error/40 text-error hover:bg-error/10 font-label-caps text-label-caps"
+                >
+                  Hapus
+                </button>
+              )}
             </div>
           </div>
         )}
