@@ -2,6 +2,7 @@ import { Router } from 'express';
 import db from '../db/connection.js';
 import { generateId, successResponse, errorResponse, safeInt } from '../utils/helpers.js';
 import { createLedgerTransaction, deleteObligationWithReversal, reverseTransaction } from '../utils/ledger.js';
+import { getSystemCategoryId } from '../utils/defaultCategories.js';
 
 const router = Router();
 
@@ -82,6 +83,7 @@ function applySplitBill(billId: string, payload: {
             amount: p.share_amount,
             walletId: wallet_id,
             note: `Patungan (porsi pribadi): ${title}`,
+            categoryId: getSystemCategoryId(db, 'split_bill'),
             sourceType: 'split_bill',
             sourceId: billId,
             requireBalance: true,
@@ -97,6 +99,7 @@ function applySplitBill(billId: string, payload: {
             amount: paid,
             walletId: wallet_id,
             note: `Patungan (porsi pribadi): ${title}`,
+            categoryId: getSystemCategoryId(db, 'split_bill'),
             sourceType: 'split_bill',
             sourceId: billId,
             requireBalance: true,
@@ -148,6 +151,7 @@ function applySplitBill(billId: string, payload: {
           amount: paid,
           walletId: wallet_id,
           note: `Penerimaan patungan: ${title} (${p.name})`,
+          categoryId: getSystemCategoryId(db, 'receivable_payment'),
           flowKind: 'receivable_payment',
           sourceType: 'receivable_payment',
           sourceId: obId,

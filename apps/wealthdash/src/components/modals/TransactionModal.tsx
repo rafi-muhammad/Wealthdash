@@ -590,11 +590,15 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
                   <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass} />
                 </div>
               </div>
-              {renderWalletSelect('Dompet Terkait (opsional)')}
+              {renderWalletSelect('Dompet Utama PayLater (opsional)')}
               <div>
                 <label className={labelClass}>Catatan (opsional)</label>
                 <input type="text" value={note} onChange={e => setNote(e.target.value)} className={inputClass} />
               </div>
+              <p className="text-[12px] text-on-surface-variant bg-surface-container-low rounded-lg p-3 flex items-start gap-2">
+                <span className="material-symbols-outlined text-[16px] mt-0.5">info</span>
+                Pembelian PayLater dicatat sebagai tagihan dan belum mengurangi saldo dompet. Saldo dompet berkurang saat cicilan dibayar.
+              </p>
               <button onClick={handleSaveOther} disabled={saving} className="w-full py-3.5 rounded-lg bg-secondary text-on-secondary font-label-caps text-label-caps disabled:opacity-50">
                 {saving ? 'Menyimpan...' : 'Simpan & Buat Jadwal Cicilan'}
               </button>

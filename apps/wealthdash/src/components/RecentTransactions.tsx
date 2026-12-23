@@ -62,7 +62,7 @@ const RecentTransactions = ({ onViewAll }: RecentTransactionsProps) => {
                     ) : (
                       <span className="material-symbols-outlined text-[16px] text-on-surface-variant">{display.icon}</span>
                     )}
-                    <span>{tx.category_name || tx.type}</span>
+                    <span>{tx.category_name || (tx.type === 'income' ? 'Pemasukan' : tx.type === 'expense' ? 'Tanpa kategori' : 'Transfer')}</span>
                   </td>
                   <td className="py-3 px-6 whitespace-nowrap">{walletLabel}</td>
                   <td className="py-3 px-6 hidden sm:table-cell text-on-surface-variant truncate max-w-[200px]">{tx.note || '-'}</td>

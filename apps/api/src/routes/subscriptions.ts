@@ -2,6 +2,7 @@ import { Router } from 'express';
 import db from '../db/connection.js';
 import { generateId, successResponse, errorResponse, safeInt } from '../utils/helpers.js';
 import { createLedgerTransaction, deleteObligationWithReversal, recomputeObligation, reverseTransaction } from '../utils/ledger.js';
+import { getSystemCategoryId } from '../utils/defaultCategories.js';
 
 const router = Router();
 
@@ -376,6 +377,7 @@ router.post('/:id/generate-period', (req, res) => {
         amount: ownPortion,
         walletId: useWalletId,
         note: `Subscription ${sub.name} (${targetPeriod}) - porsi pribadi`,
+        categoryId: getSystemCategoryId(db, 'subscription'),
         sourceType: 'subscription',
         sourceId: periodId,
         requireBalance: true,

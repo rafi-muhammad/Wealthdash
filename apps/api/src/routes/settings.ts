@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import db from '../db/connection.js';
 import { successResponse, errorResponse } from '../utils/helpers.js';
+import { seedDefaultCategories } from '../utils/defaultCategories.js';
 
 const router = Router();
 
@@ -65,6 +66,7 @@ router.delete('/reset', (_req, res) => {
     for (const [key, value] of Object.entries(featureDefaults)) {
       db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, value);
     }
+    seedDefaultCategories(db);
   });
 
   resetTx();

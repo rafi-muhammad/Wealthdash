@@ -42,6 +42,8 @@ const TransactionFullTable = ({ transactions, pagination, onEdit, onDelete, onPa
               const amountPrefix = tx.type === 'income' ? '+ ' : tx.type === 'expense' ? '- ' : '';
               const amountColor = tx.type === 'income' ? 'text-[#3B82F6]' : tx.type === 'expense' ? 'text-error' : 'text-on-surface';
               const walletLabel = tx.type === 'transfer' ? `${tx.wallet_name} → ${tx.to_wallet_name}` : tx.wallet_name;
+              const isSystemTx = !!(tx.source_type || tx.flow_kind);
+              const categoryLabel = tx.category_name || (tx.type === 'income' ? 'Pemasukan' : tx.type === 'expense' ? 'Tanpa kategori' : 'Transfer');
 
               return (
                 <tr key={tx.id} className="hover:bg-surface-container-low/50 transition-colors h-[64px] group">
@@ -58,31 +60,40 @@ const TransactionFullTable = ({ transactions, pagination, onEdit, onDelete, onPa
                         <img src={tx.category_logo_path} alt={tx.category_name || ''} className="w-4 h-4 rounded object-cover shrink-0" />
                       ) : (
                         <span className="material-symbols-outlined text-[14px]">
-                          {tx.type === 'income' ? (tx.category_icon || 'work') : tx.type === 'expense' ? (tx.category_icon || 'receipt') : 'sync_alt'}
+                          {tx.type === 'income' ? (tx.category_icon || 'work') : tx.type === 'expense' ? (tx.category_icon || 'receipt_long') : 'sync_alt'}
                         </span>
                       )}
-                      {tx.category_name || tx.type}
+                      {categoryLabel}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-on-surface-variant whitespace-nowrap">{walletLabel}</td>
                   <td className={`px-6 py-4 text-right font-data-md text-data-md ${amountColor}`}>{amountPrefix}{formatRp(tx.amount)}</td>
                   <td className="px-6 py-4 text-center">
-                    <div className="flex items-center justify-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); onEdit?.(tx); }}
-                        className="p-1.5 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded transition-colors"
-                        title="Edit"
+                    {isSystemTx ? (
+                      <span
+                        className="inline-flex items-center justify-center text-on-surface-variant/60 cursor-help"
+                        title="Dicatat otomatis dari fitur lain. Kelola melalui menu sumbernya."
                       >
-                        <span className="material-symbols-outlined text-[18px]">edit</span>
-                      </button>
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); onDelete?.(tx.id); }}
-                        className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded transition-colors"
-                        title="Hapus"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">delete</span>
-                      </button>
-                    </div>
+                        <span className="material-symbols-outlined text-[18px]">lock</span>
+                      </span>
+                    ) : (
+                      <div className="flex items-center justify-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); onEdit?.(tx); }}
+                          className="p-1.5 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded transition-colors"
+                          title="Edit"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">edit</span>
+                        </button>
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); onDelete?.(tx.id); }}
+                          className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded transition-colors"
+                          title="Hapus"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">delete</span>
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               );

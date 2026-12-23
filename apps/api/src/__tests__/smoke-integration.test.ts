@@ -131,7 +131,7 @@ describe('Integrated finance smoke', () => {
     expect(delSub.status).toBe(200);
   });
 
-  it('paylater purchase records expense once, installments settle wallet without new expense', async () => {
+  it('paylater purchase is not a transaction; paying an installment deducts wallet once', async () => {
     const { a } = await setupWallets();
     const acc = await request(app).post('/api/paylater/accounts').send({ provider: 'SPayLater', account_name: 'Utama', due_day: 15, wallet_id: a });
     expect(acc.status).toBe(201);
@@ -141,8 +141,13 @@ describe('Integrated finance smoke', () => {
     expect(purchase.status).toBe(201);
     expect(await balance(a)).toBe(1000000); // purchase does not move wallet cash
 
+    // Pembelian belum dibayar tidak boleh muncul di daftar transaksi
+    const txAfterPurchase = await request(app).get('/api/transactions');
+    expect(txAfterPurchase.body.data.transactions.length).toBe(1); // hanya saldo awal
+    expect(txAfterPurchase.body.data.transactions[0].note).toBe('Saldo awal');
+
     let overview = await request(app).get('/api/analytics/overview?period=2026-12');
-    expect(overview.body.data.monthlyExpenses).toBe(330000);
+    expect(overview.body.data.monthlyExpenses).toBe(0);
 
     const insts = await request(app).get('/api/paylater/installments');
     expect(insts.body.data.length).toBe(3);
@@ -153,7 +158,21 @@ describe('Integrated finance smoke', () => {
     await request(app).post(`/api/obligations/${first.obligation_id}/pay`).send({ amount: 110000, wallet_id: a, date: '2026-12-15' });
     expect(await balance(a)).toBe(890000);
     overview = await request(app).get('/api/analytics/overview?period=2026-12');
-    expect(overview.body.data.monthlyExpenses).toBe(330000); // no double count
+    expect(overview.body.data.monthlyExpenses).toBe(110000);
+
+    // Pembayaran cicilan tercatat satu transaksi dengan kategori yang bisa diedit
+    const txAfterPay = (await request(app).get('/api/transactions')).body.data.transactions;
+    expect(txAfterPay.length).toBe(2);
+    const paymentTx = txAfterPay.find((t: any) => t.flow_kind === 'liability_settlement');
+    expect(paymentTx).toBeTruthy();
+    expect(paymentTx.category_name).toBe('Cicilan & PayLater');
+    expect(paymentTx.amount).toBe(110000);
+
+    // Transaksi otomatis tidak boleh diubah/dihapus langsung dari daftar transaksi
+    const delTx = await request(app).delete(`/api/transactions/${paymentTx.id}`);
+    expect(delTx.status).toBe(400);
+    const updTx = await request(app).put(`/api/transactions/${paymentTx.id}`).send({ amount: 1 });
+    expect(updTx.status).toBe(400);
 
     const del = await request(app).delete(`/api/paylater/purchases/${purchase.body.data.id}`);
     expect(del.status).toBe(200);

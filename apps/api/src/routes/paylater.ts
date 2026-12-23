@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import db from '../db/connection.js';
 import { generateId, successResponse, errorResponse, safeInt } from '../utils/helpers.js';
-import { createLedgerTransaction, deleteObligationWithReversal, reverseTransaction } from '../utils/ledger.js';
+import { deleteObligationWithReversal, reverseTransaction } from '../utils/ledger.js';
 
 const router = Router();
 
@@ -197,27 +197,12 @@ router.post('/purchases', (req, res) => {
   const purchaseId = generateId();
 
   const createTx = db.transaction(() => {
-    // Catat pembelian sebagai pengeluaran (tanpa mengurangi saldo dompet saat ini).
-    // Pembayaran cicilan nanti mengurangi saldo dompet tanpa mencatat pengeluaran baru.
-    let expenseTxId: string | null = null;
-    if (useWalletId) {
-      expenseTxId = createLedgerTransaction({
-        date: purchaseDate,
-        type: 'expense',
-        amount: total,
-        walletId: useWalletId,
-        note: `Belanja PayLater: ${title} (${account.provider})`,
-        flowKind: 'paylater_purchase',
-        cashEffect: 0,
-        sourceType: 'paylater',
-        sourceId: purchaseId,
-      });
-    }
-
+    // Pembelian PayLater hanya dicatat sebagai tagihan/cicilan.
+    // Belum ada uang keluar, jadi belum ada transaksi dan saldo dompet tidak berubah.
     db.prepare(`
       INSERT INTO paylater_purchases (id, account_id, title, principal_amount, interest_amount, total_amount, tenor, date, wallet_id, expense_tx_id, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(purchaseId, account_id, title, principal, interest, total, months, purchaseDate, useWalletId, expenseTxId, note || null);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+    `).run(purchaseId, account_id, title, principal, interest, total, months, purchaseDate, useWalletId, note || null);
 
     const basePrincipal = Math.floor(principal / months);
     const remPrincipal = principal - basePrincipal * months;
@@ -262,7 +247,7 @@ router.post('/purchases', (req, res) => {
 
   try {
     createTx();
-    res.status(201).json(successResponse({ id: purchaseId }, 'Transaksi PayLater & jadwal cicilan dibuat'));
+    res.status(201).json(successResponse({ id: purchaseId }, 'Pembelian PayLater dicatat. Saldo dompet berkurang saat cicilan dibayar.'));
   } catch (err: any) {
     res.status(400).json(errorResponse(err.message));
   }
@@ -306,26 +291,11 @@ router.put('/purchases/:purchaseId', (req, res) => {
       const newNote = note !== undefined ? (note || null) : purchase.note;
       const total = principal + interest;
 
-      let expenseTxId: string | null = null;
-      if (newWallet) {
-        expenseTxId = createLedgerTransaction({
-          date: newDate,
-          type: 'expense',
-          amount: total,
-          walletId: newWallet,
-          note: `Belanja PayLater: ${newTitle} (${account?.provider || 'PayLater'})`,
-          flowKind: 'paylater_purchase',
-          cashEffect: 0,
-          sourceType: 'paylater',
-          sourceId: purchase.id,
-        });
-      }
-
       db.prepare(`
         UPDATE paylater_purchases
-        SET title = ?, principal_amount = ?, interest_amount = ?, total_amount = ?, tenor = ?, date = ?, wallet_id = ?, expense_tx_id = ?, note = ?
+        SET title = ?, principal_amount = ?, interest_amount = ?, total_amount = ?, tenor = ?, date = ?, wallet_id = ?, expense_tx_id = NULL, note = ?
         WHERE id = ?
-      `).run(newTitle, principal, interest, total, months, newDate, newWallet, expenseTxId, newNote, purchase.id);
+      `).run(newTitle, principal, interest, total, months, newDate, newWallet, newNote, purchase.id);
 
       const basePrincipal = Math.floor(principal / months);
       const remPrincipal = principal - basePrincipal * months;

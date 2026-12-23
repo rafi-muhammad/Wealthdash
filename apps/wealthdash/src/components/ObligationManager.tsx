@@ -1129,7 +1129,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
           </select>
           <input type="text" placeholder="Catatan (opsional)" value={plNote} onChange={e => setPlNote(e.target.value)} className={inputClass} />
           <p className="text-[11px] text-on-surface-variant">
-            Pembelian dicatat sebagai pengeluaran. Saat cicilan dibayar, saldo dompet berkurang dan kewajiban berkurang tanpa mencatat pengeluaran baru.
+            Pembelian dicatat sebagai tagihan PayLater dan belum mengurangi saldo dompet. Saat cicilan dibayar, transaksi pengeluaran dicatat sekali dan saldo dompet berkurang.
           </p>
           <button onClick={handleSavePurchase} className={`w-full py-2.5 ${primaryBtn}`}>
             {plPurchaseEditId ? 'Simpan Perubahan' : 'Buat Jadwal Cicilan'}

@@ -25,7 +25,16 @@ const CategoryFormModal = ({ isOpen, onClose, editMode = false, initialData, onS
     { id: 'directions_car', name: 'Transport' },
     { id: 'health_and_safety', name: 'Kesehatan' },
     { id: 'school', name: 'Pendidikan' },
+    { id: 'movie', name: 'Hiburan' },
+    { id: 'credit_card', name: 'PayLater' },
+    { id: 'handshake', name: 'Utang' },
+    { id: 'groups', name: 'Patungan' },
+    { id: 'subscriptions', name: 'Langganan' },
+    { id: 'request_quote', name: 'Piutang' },
     { id: 'work', name: 'Pekerjaan' },
+    { id: 'payments', name: 'Bonus' },
+    { id: 'computer', name: 'Freelance' },
+    { id: 'trending_up', name: 'Investasi' },
     { id: 'category', name: 'Lainnya' }
   ];
 

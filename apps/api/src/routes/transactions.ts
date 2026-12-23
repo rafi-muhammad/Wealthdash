@@ -4,6 +4,13 @@ import { generateId, successResponse, errorResponse, safeInt, currentPeriod, rec
 
 const router = Router();
 
+/** Transaksi yang terikat ke fitur lain (kewajiban, PayLater, patungan, langganan, anggaran). */
+function isSystemTransaction(tx: any): boolean {
+  if (tx.source_type || tx.flow_kind) return true;
+  const linkedBudget = db.prepare('SELECT id FROM budgets WHERE linked_transaction_id = ? LIMIT 1').get(tx.id);
+  return !!linkedBudget;
+}
+
 
 // GET /api/transactions — List with filters & pagination
 router.get('/', (req, res) => {
@@ -209,6 +216,10 @@ router.put('/:id', (req, res) => {
     res.status(404).json(errorResponse('Transaction not found'));
     return;
   }
+  if (isSystemTransaction(existing)) {
+    res.status(400).json(errorResponse('Transaksi ini dibuat otomatis oleh fitur lain. Ubah atau hapus melalui menu sumbernya.'));
+    return;
+  }
 
   const { date, type, amount, category_id, wallet_id, to_wallet_id, note } = req.body;
 
@@ -287,6 +298,10 @@ router.delete('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM transactions WHERE id = ?').get(req.params.id) as any;
   if (!existing) {
     res.status(404).json(errorResponse('Transaction not found'));
+    return;
+  }
+  if (isSystemTransaction(existing)) {
+    res.status(400).json(errorResponse('Transaksi ini dibuat otomatis oleh fitur lain. Ubah atau hapus melalui menu sumbernya.'));
     return;
   }
 

@@ -146,7 +146,7 @@ const PaylaterSchedule = ({ onDataChanged, onOpenObligations }: PaylaterSchedule
             {wallets.map(w => <option key={w.id} value={w.id}>{w.name} ({formatRp(w.balance)})</option>)}
           </select>
           <p className="text-[11px] text-on-surface-variant">
-            Pembayaran cicilan mengurangi saldo dompet dan kewajiban tanpa mencatat pengeluaran baru.
+            Pembayaran cicilan dicatat sebagai pengeluaran dan mengurangi saldo dompet satu kali.
           </p>
           <button onClick={handlePay} className="w-full py-2.5 rounded-lg bg-secondary text-on-secondary font-label-caps text-label-caps">Konfirmasi</button>
         </div>

@@ -3,6 +3,8 @@ import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { mkdirSync, existsSync } from 'fs';
+import { randomUUID } from 'crypto';
+import { seedDefaultCategories, getSystemCategoryId } from '../utils/defaultCategories.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -168,6 +170,89 @@ export function initializeDatabase(): void {
     }
   } catch (featureMigrationErr) {
     console.error('Migration error for integrated finance:', featureMigrationErr);
+  }
+
+  // Auto-migrate: keuangan konsisten (PayLater bukan transaksi, kategori default, perbaikan transaksi otomatis)
+  try {
+    // 1) Pembelian PayLater tidak lagi dicatat sebagai transaksi pengeluaran.
+    //    Hapus transaksi lama (cash_effect = 0) agar tidak tampil dobel di daftar transaksi.
+    db.prepare("DELETE FROM transactions WHERE flow_kind = 'paylater_purchase'").run();
+    db.prepare('UPDATE paylater_purchases SET expense_tx_id = NULL WHERE expense_tx_id IS NOT NULL').run();
+
+    // 2) Kategori bawaan (dapat diedit & diganti logo oleh pengguna).
+    seedDefaultCategories(db);
+
+    const paylaterCat = getSystemCategoryId(db, 'paylater');
+    const debtPayCat = getSystemCategoryId(db, 'debt_payment');
+    const receivablePayCat = getSystemCategoryId(db, 'receivable_payment');
+    const receivableOriginCat = getSystemCategoryId(db, 'receivable_origin');
+    const splitBillCat = getSystemCategoryId(db, 'split_bill');
+    const subscriptionCat = getSystemCategoryId(db, 'subscription');
+
+    // 3) Isi kategori pada transaksi otomatis lama yang belum punya kategori.
+    db.prepare(`
+      UPDATE transactions SET category_id = ?
+      WHERE category_id IS NULL AND type = 'expense'
+        AND (flow_kind = 'liability_settlement' OR (source_type = 'paylater' AND cash_effect = 1))
+    `).run(paylaterCat);
+    db.prepare(`UPDATE transactions SET category_id = ? WHERE category_id IS NULL AND source_type = 'obligation_payment'`)
+      .run(debtPayCat);
+    db.prepare(`UPDATE transactions SET category_id = ? WHERE category_id IS NULL AND (source_type = 'receivable_payment' OR flow_kind = 'receivable_payment')`)
+      .run(receivablePayCat);
+    db.prepare(`UPDATE transactions SET category_id = ? WHERE category_id IS NULL AND source_type = 'receivable'`)
+      .run(receivableOriginCat);
+    db.prepare(`UPDATE transactions SET category_id = ? WHERE category_id IS NULL AND source_type = 'split_bill'`)
+      .run(splitBillCat);
+    db.prepare(`UPDATE transactions SET category_id = ? WHERE category_id IS NULL AND source_type = 'subscription'`)
+      .run(subscriptionCat);
+
+    // 4) Perbaiki pembayaran kewajiban yang transaksinya hilang (mis. dulu terhapus dari daftar transaksi).
+    const orphanPayments = db.prepare(`
+      SELECT p.*, o.direction, o.source_type AS ob_source_type, o.source_id AS ob_source_id, o.title, o.counterparty
+      FROM obligation_payments p
+      JOIN obligations o ON o.id = p.obligation_id
+      WHERE p.wallet_id IS NOT NULL AND p.amount > 0
+        AND (p.transaction_id IS NULL OR NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = p.transaction_id))
+    `).all() as any[];
+
+    for (const p of orphanPayments) {
+      const txId = randomUUID();
+      const isDebt = p.direction === 'debt';
+      const isPaylater = isDebt && p.ob_source_type === 'paylater';
+      const amount = isDebt ? p.amount + (p.fee || 0) : p.amount;
+      const flowKind = isDebt ? (isPaylater ? 'liability_settlement' : 'debt_payment') : 'receivable_payment';
+      const sourceType = isDebt ? (isPaylater ? 'paylater' : 'obligation_payment') : 'receivable_payment';
+      const sourceId = isDebt && isPaylater ? (p.ob_source_id || p.obligation_id) : p.obligation_id;
+      const categoryId = isDebt ? (isPaylater ? paylaterCat : debtPayCat) : receivablePayCat;
+      const note = isDebt
+        ? (isPaylater ? `Bayar PayLater: ${p.title} (${p.counterparty})` : `Pembayaran utang: ${p.title} (${p.counterparty})`)
+        : `Penerimaan piutang: ${p.title} (${p.counterparty})`;
+
+      db.prepare(`
+        INSERT INTO transactions (id, date, type, amount, category_id, wallet_id, note, flow_kind, cash_effect, source_type, source_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+      `).run(txId, p.date, isDebt ? 'expense' : 'income', amount, categoryId, p.wallet_id, note, flowKind, sourceType, sourceId);
+      db.prepare('UPDATE obligation_payments SET transaction_id = ? WHERE id = ?').run(txId, p.id);
+    }
+
+    // 5) Hitung ulang seluruh saldo dompet dari transaksi ber-cash_effect = 1.
+    const wallets = db.prepare('SELECT id FROM wallets').all() as { id: string }[];
+    for (const w of wallets) {
+      db.prepare(`
+        UPDATE wallets SET balance = (
+          SELECT COALESCE(SUM(CASE
+            WHEN type = 'income' AND wallet_id = ? THEN amount
+            WHEN type = 'expense' AND wallet_id = ? THEN -amount
+            WHEN type = 'transfer' AND wallet_id = ? THEN -amount
+            WHEN type = 'transfer' AND to_wallet_id = ? THEN amount
+            ELSE 0 END), 0)
+          FROM transactions
+          WHERE cash_effect = 1 AND (wallet_id = ? OR to_wallet_id = ?)
+        ), updated_at = datetime('now', 'localtime') WHERE id = ?
+      `).run(w.id, w.id, w.id, w.id, w.id, w.id, w.id);
+    }
+  } catch (consistencyMigrationErr) {
+    console.error('Migration error for finance consistency:', consistencyMigrationErr);
   }
 }
 

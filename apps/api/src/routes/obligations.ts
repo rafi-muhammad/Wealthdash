@@ -2,6 +2,7 @@ import { Router } from 'express';
 import db from '../db/connection.js';
 import { generateId, successResponse, errorResponse, safeInt, recalculateWalletBalance } from '../utils/helpers.js';
 import { createLedgerTransaction, deleteObligationWithReversal, recomputeObligation } from '../utils/ledger.js';
+import { getSystemCategoryId, type SystemCategoryKey } from '../utils/defaultCategories.js';
 
 const router = Router();
 
@@ -158,6 +159,7 @@ router.post('/', (req, res) => {
         amount,
         walletId: wallet_id,
         note: `Piutang ke ${counterparty}: ${title}`,
+        categoryId: getSystemCategoryId(db, 'receivable_origin'),
         sourceType: 'receivable',
         sourceId: id,
         requireBalance: true,
@@ -275,14 +277,14 @@ function recordPayment(
   return paymentId;
 }
 
-function ledgerMetaForObligation(ob: any): { flowKind: string; sourceType: string; sourceId: string } {
+function ledgerMetaForObligation(ob: any): { flowKind: string; sourceType: string; sourceId: string; categoryKey: SystemCategoryKey } {
   if (ob.direction === 'receivable') {
-    return { flowKind: 'receivable_payment', sourceType: 'receivable_payment', sourceId: ob.id };
+    return { flowKind: 'receivable_payment', sourceType: 'receivable_payment', sourceId: ob.id, categoryKey: 'receivable_payment' };
   }
   if (ob.source_type === 'paylater') {
-    return { flowKind: 'liability_settlement', sourceType: 'paylater', sourceId: ob.source_id || ob.id };
+    return { flowKind: 'liability_settlement', sourceType: 'paylater', sourceId: ob.source_id || ob.id, categoryKey: 'paylater' };
   }
-  return { flowKind: 'debt_payment', sourceType: 'obligation_payment', sourceId: ob.id };
+  return { flowKind: 'debt_payment', sourceType: 'obligation_payment', sourceId: ob.id, categoryKey: 'debt_payment' };
 }
 
 // POST /api/obligations/:id/pay — Pay partial or full
@@ -303,14 +305,18 @@ router.post('/:id/pay', (req, res) => {
     let txId: string | null = null;
     if (wallet_id) {
       const meta = ledgerMetaForObligation(ob);
+      const defaultNote = ob.direction === 'debt'
+        ? (ob.source_type === 'paylater'
+          ? `Bayar PayLater: ${ob.title} (${ob.counterparty})`
+          : `Pembayaran utang: ${ob.title} (${ob.counterparty})`)
+        : `Penerimaan piutang: ${ob.title} (${ob.counterparty})`;
       txId = createLedgerTransaction({
         date: payDate,
         type: ob.direction === 'debt' ? 'expense' : 'income',
         amount: ob.direction === 'debt' ? payAmount + payFee : payAmount,
         walletId: wallet_id,
-        note: note || (ob.direction === 'debt'
-          ? `Pembayaran utang: ${ob.title} (${ob.counterparty})`
-          : `Penerimaan piutang: ${ob.title} (${ob.counterparty})`),
+        note: note || defaultNote,
+        categoryId: getSystemCategoryId(db, meta.categoryKey),
         flowKind: meta.flowKind,
         sourceType: meta.sourceType,
         sourceId: meta.sourceId,
@@ -373,6 +379,7 @@ router.post('/batch-pay', (req, res) => {
           amount: groupTotal,
           walletId: wallet_id,
           note: note || `${first.direction === 'debt' ? 'Pembayaran utang' : 'Penerimaan piutang'}: ${first.counterparty} (${groupItems.length} item)`,
+          categoryId: getSystemCategoryId(db, meta.categoryKey),
           flowKind: meta.flowKind,
           sourceType: first.direction === 'debt' ? 'obligation_payment' : 'receivable_payment',
           sourceId: first.id,

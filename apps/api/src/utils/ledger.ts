@@ -32,6 +32,7 @@ export function createLedgerTransaction(params: {
   amount: number;
   walletId: string | null;
   note: string | null;
+  categoryId?: string | null;
   flowKind?: string | null;
   cashEffect?: number;
   sourceType?: string | null;
@@ -45,12 +46,13 @@ export function createLedgerTransaction(params: {
   const id = generateId();
   db.prepare(`
     INSERT INTO transactions (id, date, type, amount, category_id, wallet_id, note, flow_kind, cash_effect, source_type, source_id)
-    VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     params.date,
     params.type,
     params.amount,
+    params.categoryId || null,
     params.walletId,
     params.note || null,
     params.flowKind || null,
