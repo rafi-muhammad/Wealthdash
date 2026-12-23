@@ -1,6 +1,7 @@
 import IncomeExpenseChart from '../components/IncomeExpenseChart';
 import TopExpenses from '../components/TopExpenses';
 import SavingsRateChart from '../components/SavingsRateChart';
+import DepositAnalytics from '../components/DepositAnalytics';
 interface AnalyticsProps {
   refreshTrigger?: number;
 }
@@ -30,6 +31,9 @@ const Analytics = ({ refreshTrigger = 0 }: AnalyticsProps) => {
           <TopExpenses refreshTrigger={refreshTrigger} />
           <SavingsRateChart refreshTrigger={refreshTrigger} />
         </div>
+
+        {/* Section 3: Deposito */}
+        <DepositAnalytics />
       </div>
     </div>
   );

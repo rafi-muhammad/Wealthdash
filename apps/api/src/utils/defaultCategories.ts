@@ -7,7 +7,9 @@ export type SystemCategoryKey =
   | 'receivable_payment'
   | 'receivable_origin'
   | 'split_bill'
-  | 'subscription';
+  | 'subscription'
+  | 'deposit_interest'
+  | 'deposit_principal';
 
 interface DefaultCategoryDef {
   key: string;
@@ -36,6 +38,8 @@ export const DEFAULT_CATEGORIES: DefaultCategoryDef[] = [
   { key: 'freelance', name: 'Freelance', type: 'income', icon: 'computer', sort_order: 3 },
   { key: 'investasi', name: 'Hasil Investasi', type: 'income', icon: 'trending_up', sort_order: 4 },
   { key: 'receivable_payment', name: 'Penerimaan Piutang', type: 'income', icon: 'request_quote', sort_order: 5, system: true },
+  { key: 'deposit_interest', name: 'Bunga Deposito', type: 'income', icon: 'savings', sort_order: 6, system: true },
+  { key: 'deposit_principal', name: 'Pencairan Pokok Deposito', type: 'income', icon: 'account_balance', sort_order: 7, system: true },
 ];
 
 const settingKeyFor = (key: string) => `default_category_${key}`;

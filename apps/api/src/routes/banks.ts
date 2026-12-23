@@ -8,7 +8,7 @@ const router = Router();
 router.get('/', (_req, res) => {
   const banks = db.prepare(`
     SELECT 
-      b.id, b.name, b.icon, b.logo_path, b.created_at, b.updated_at,
+      b.id, b.name, b.icon, b.logo_path, b.deposit_enabled, b.created_at, b.updated_at,
       COUNT(w.id) as wallet_count,
       COALESCE(SUM(w.balance), 0) as total_balance
     FROM banks b
@@ -61,7 +61,7 @@ router.put('/:id', (req, res) => {
     return;
   }
 
-  const { name, icon, logo_path } = req.body;
+  const { name, icon, logo_path, deposit_enabled } = req.body;
   const logoValidation = validateLogoSizeAndFormat(logo_path);
   if (!logoValidation.isValid) {
     res.status(400).json(errorResponse(logoValidation.error || 'Invalid logo'));
@@ -73,9 +73,16 @@ router.put('/:id', (req, res) => {
     SET name = COALESCE(?, name),
         icon = COALESCE(?, icon),
         logo_path = COALESCE(?, logo_path),
+        deposit_enabled = COALESCE(?, deposit_enabled),
         updated_at = datetime('now', 'localtime')
     WHERE id = ?
-  `).run(name ? String(name).trim() : null, icon, logo_path, req.params.id);
+  `).run(
+    name ? String(name).trim() : null,
+    icon,
+    logo_path,
+    deposit_enabled === undefined ? null : (deposit_enabled ? 1 : 0),
+    req.params.id
+  );
 
   const bank = db.prepare('SELECT * FROM banks WHERE id = ?').get(req.params.id);
   res.json(successResponse(bank, 'Bank updated'));

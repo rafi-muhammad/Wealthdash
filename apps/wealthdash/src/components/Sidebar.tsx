@@ -26,7 +26,7 @@ const Sidebar = ({ activeTab, setActiveTab }: SidebarProps) => {
       </div>
       <nav className="flex-1 flex flex-col gap-2 px-2 font-label-caps text-label-caps">
         {navItems.map((item) => {
-          const isActive = activeTab === item.id || (activeTab === 'WalletDetail' && item.id === 'Dompet');
+          const isActive = activeTab === item.id || ((activeTab === 'WalletDetail' || activeTab === 'BankDetail') && item.id === 'Dompet');
           return (
             <button 
               key={item.id} 

@@ -25,12 +25,18 @@ router.get('/', (_req, res) => {
     GROUP BY cluster
   `).all() as { cluster: string; total: number }[];
 
-  const totalBalance = wallets.reduce((sum: number, w: any) => sum + w.balance, 0);
+  const walletTotal = wallets.reduce((sum: number, w: any) => sum + w.balance, 0);
+  // Pokok deposito aktif adalah bagian dari total aset (dana berpindah dari dompet ke kantong deposito).
+  const depositRow = db.prepare(
+    `SELECT COALESCE(SUM(principal), 0) as total FROM deposits WHERE status IN ('active', 'matured')`
+  ).get() as { total: number };
+  const depositsPrincipal = depositRow?.total || 0;
 
   res.json(successResponse({
     wallets,
     totals: Object.fromEntries(totals.map(t => [t.cluster, t.total])),
-    totalBalance,
+    depositsPrincipal,
+    totalBalance: walletTotal + depositsPrincipal,
   }));
 });
 
@@ -185,6 +191,16 @@ router.delete('/:id', (req, res) => {
   if (txCount.count > 0) {
     res.status(409).json(errorResponse(
       `Cannot delete wallet with ${txCount.count} linked transactions. Delete transactions first.`
+    ));
+    return;
+  }
+
+  const depositCount = db.prepare(
+    `SELECT COUNT(*) as count FROM deposits WHERE source_wallet_id = ? OR destination_wallet_id = ?`
+  ).get(req.params.id, req.params.id) as { count: number };
+  if (depositCount.count > 0) {
+    res.status(409).json(errorResponse(
+      'Dompet ini dipakai oleh data deposito. Hapus atau selesaikan deposito terkait terlebih dahulu.'
     ));
     return;
   }

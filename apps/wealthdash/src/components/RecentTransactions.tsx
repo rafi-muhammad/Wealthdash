@@ -48,7 +48,9 @@ const RecentTransactions = ({ onViewAll }: RecentTransactionsProps) => {
               const display = getTypeDisplay(tx);
               const amountPrefix = tx.type === 'income' ? '+ ' : tx.type === 'expense' ? '- ' : '';
               const amountClass = tx.type === 'income' ? 'text-secondary' : tx.type === 'expense' ? 'text-on-surface' : 'text-on-surface';
-              const walletLabel = tx.type === 'transfer' ? `${tx.wallet_name} → ${tx.to_wallet_name}` : tx.wallet_name;
+              const walletLabel = tx.type === 'transfer'
+                ? (tx.to_wallet_name ? `${tx.wallet_name} → ${tx.to_wallet_name}` : `${tx.wallet_name} → Deposito`)
+                : tx.wallet_name;
 
               return (
                 <tr key={tx.id} className="border-b border-surface-variant hover:bg-surface-container-low/50 transition-colors h-[56px]">

@@ -9,9 +9,10 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 
 interface DompetProps {
   onSelectWallet: (id: string) => void;
+  onSelectBank: (id: string) => void;
 }
 
-const Dompet = ({ onSelectWallet }: DompetProps) => {
+const Dompet = ({ onSelectWallet, onSelectBank }: DompetProps) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [defaultBankId, setDefaultBankId] = useState<string | null>(null);
@@ -93,13 +94,16 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
     return bankFilteredWallets.filter(w => idSet.has(w.id));
   }, [bankFilteredWallets, selectedWalletIds]);
 
+  // Pokok deposito aktif ikut dihitung sebagai bagian dari total aset.
+  const depositsPrincipal = Number(walletsData?.depositsPrincipal || 0);
+
   const totalAset = useMemo(() => {
-    return filteredWallets.reduce((sum, w) => sum + Number(w.balance || 0), 0);
-  }, [filteredWallets]);
+    return filteredWallets.reduce((sum, w) => sum + Number(w.balance || 0), 0) + depositsPrincipal;
+  }, [filteredWallets, depositsPrincipal]);
 
   const filteredAllocation = useMemo(() => {
-    const clusterOrder: Array<'liquid' | 'savings' | 'investment'> = ['liquid', 'savings', 'investment'];
-    const totals: Record<string, number> = { liquid: 0, savings: 0, investment: 0 };
+    const clusterOrder: Array<'liquid' | 'savings' | 'investment' | 'deposit'> = ['liquid', 'savings', 'investment', 'deposit'];
+    const totals: Record<string, number> = { liquid: 0, savings: 0, investment: 0, deposit: depositsPrincipal };
 
     for (const w of filteredWallets) {
       const bal = Number(w.balance || 0);
@@ -115,7 +119,7 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
         total: totals[cluster],
         percentage: totalAset > 0 ? (totals[cluster] / totalAset) * 100 : 0,
       }));
-  }, [filteredWallets, totalAset]);
+  }, [filteredWallets, totalAset, depositsPrincipal]);
 
   const isAllBanksSelected = selectedBankIds === null || (banks.length > 0 && selectedBankIds.length === banks.length);
 
@@ -221,11 +225,11 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
   }, [isAllSelected, filteredWallets]);
 
   // Compute change from last month (simplified — using totals)
-  const iconBgMap: Record<string, string> = { liquid: 'bg-secondary-fixed', savings: 'bg-tertiary-fixed', investment: 'bg-primary-fixed' };
-  const iconTextMap: Record<string, string> = { liquid: 'text-on-secondary-fixed', savings: 'text-on-tertiary-fixed', investment: 'text-on-primary-fixed' };
-  const badgeBgMap: Record<string, string> = { liquid: 'bg-surface-variant', savings: 'bg-tertiary-fixed', investment: 'bg-primary-fixed' };
-  const badgeTextMap: Record<string, string> = { liquid: 'text-on-surface-variant', savings: 'text-on-tertiary-fixed', investment: 'text-on-primary-fixed' };
-  const badgeLabelMap: Record<string, string> = { liquid: 'Liquid', savings: 'Savings', investment: 'Investment' };
+  const iconBgMap: Record<string, string> = { liquid: 'bg-secondary-fixed', savings: 'bg-tertiary-fixed', investment: 'bg-primary-fixed', deposit: 'bg-primary-fixed' };
+  const iconTextMap: Record<string, string> = { liquid: 'text-on-secondary-fixed', savings: 'text-on-tertiary-fixed', investment: 'text-on-primary-fixed', deposit: 'text-on-primary-fixed' };
+  const badgeBgMap: Record<string, string> = { liquid: 'bg-surface-variant', savings: 'bg-tertiary-fixed', investment: 'bg-primary-fixed', deposit: 'bg-primary-fixed' };
+  const badgeTextMap: Record<string, string> = { liquid: 'text-on-surface-variant', savings: 'text-on-tertiary-fixed', investment: 'text-on-primary-fixed', deposit: 'text-on-primary-fixed' };
+  const badgeLabelMap: Record<string, string> = { liquid: 'Liquid', savings: 'Savings', investment: 'Investment', deposit: 'Deposito' };
 
   return (
     <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop bg-background">
@@ -488,6 +492,7 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
                             liquid: '#0284c7', // Blue
                             savings: '#f59e0b', // Yellow
                             investment: '#10b981', // Green
+                            deposit: '#8b5cf6', // Purple
                           };
                           return <Cell key={`cell-${index}`} fill={colors[item.cluster] || '#94a3b8'} />;
                         })}
@@ -526,6 +531,7 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
                   liquid: '#0284c7', // Blue
                   savings: '#f59e0b', // Yellow
                   investment: '#10b981', // Green
+                  deposit: '#8b5cf6', // Purple
                 };
                 return (
                   <div key={item.cluster} className="flex justify-between items-center font-body-sm text-[12px]">
@@ -569,7 +575,8 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
             {groupedByBank.map(group => (
               <div
                 key={group.bankId || group.bankName}
-                className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 md:p-6 shadow-sm"
+                onClick={() => { if (group.bankId) onSelectBank(group.bankId); }}
+                className={`bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 md:p-6 shadow-sm transition-all ${group.bankId ? 'cursor-pointer hover:shadow-[0px_8px_24px_rgba(15,23,42,0.06)] hover:border-outline' : ''}`}
               >
                 {/* Bank Group Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 mb-5 border-b border-outline-variant/50">
@@ -597,7 +604,7 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
                     {group.bankId && (
                       <button
                         type="button"
-                        onClick={() => handleOpenAdd(group.bankId)}
+                        onClick={(e) => { e.stopPropagation(); handleOpenAdd(group.bankId); }}
                         className="px-3 py-2 rounded-lg border border-outline-variant hover:bg-surface-container-low font-label-caps text-[11px] text-on-surface flex items-center gap-1 transition-colors shrink-0"
                       >
                         <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>add</span>
@@ -610,20 +617,21 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
                 {/* Wallets inside this Bank */}
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
                   {group.wallets.map(wallet => (
-                    <WalletCard 
-                      key={wallet.id}
-                      icon={wallet.icon}
-                      name={wallet.name}
-                      typeBadge={badgeLabelMap[wallet.cluster] || wallet.cluster}
-                      amount={formatRpShort(wallet.balance)}
-                      iconBgClass={iconBgMap[wallet.cluster] || 'bg-surface-container'}
-                      iconTextClass={iconTextMap[wallet.cluster] || 'text-on-surface-variant'}
-                      badgeBgClass={badgeBgMap[wallet.cluster] || 'bg-surface-variant'}
-                      badgeTextClass={badgeTextMap[wallet.cluster] || 'text-on-surface-variant'}
-                      logoUrl={wallet.logo_path || wallet.bank_logo_path || undefined}
-                      onEdit={() => handleOpenEdit(wallet)}
-                      onClick={() => onSelectWallet(wallet.id)}
-                    />
+                    <div key={wallet.id} onClick={(e) => e.stopPropagation()}>
+                      <WalletCard 
+                        icon={wallet.icon}
+                        name={wallet.name}
+                        typeBadge={badgeLabelMap[wallet.cluster] || wallet.cluster}
+                        amount={formatRpShort(wallet.balance)}
+                        iconBgClass={iconBgMap[wallet.cluster] || 'bg-surface-container'}
+                        iconTextClass={iconTextMap[wallet.cluster] || 'text-on-surface-variant'}
+                        badgeBgClass={badgeBgMap[wallet.cluster] || 'bg-surface-variant'}
+                        badgeTextClass={badgeTextMap[wallet.cluster] || 'text-on-surface-variant'}
+                        logoUrl={wallet.logo_path || wallet.bank_logo_path || undefined}
+                        onEdit={() => handleOpenEdit(wallet)}
+                        onClick={() => onSelectWallet(wallet.id)}
+                      />
+                    </div>
                   ))}
                 </div>
               </div>

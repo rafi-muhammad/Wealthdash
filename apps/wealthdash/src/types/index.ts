@@ -8,6 +8,7 @@ export interface Bank {
   name: string;
   icon: string;
   logo_path: string | null;
+  deposit_enabled?: number;
   wallet_count?: number;
   total_balance?: number;
   created_at: string;
@@ -33,6 +34,7 @@ export interface Wallet {
 export interface WalletsResponse {
   wallets: Wallet[];
   totals: Record<string, number>;
+  depositsPrincipal?: number;
   totalBalance: number;
 }
 

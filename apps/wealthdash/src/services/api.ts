@@ -317,6 +317,18 @@ export const splitBillsApi = {
   delete: (id: string) => request<null>(`/split-bills/${id}`, { method: 'DELETE' }),
 };
 
+export const depositsApi = {
+  list: () => request<any>('/deposits'),
+  get: (id: string) => request<any>(`/deposits/${id}`),
+  create: (data: any) => request<any>('/deposits', { method: 'POST', body: JSON.stringify(data) }),
+  update: (id: string, data: any) => request<any>(`/deposits/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  delete: (id: string) => request<null>(`/deposits/${id}`, { method: 'DELETE' }),
+  realization: (id: string, data: any) => request<any>(`/deposits/${id}/realization`, { method: 'POST', body: JSON.stringify(data) }),
+  redeem: (id: string, data: any) => request<any>(`/deposits/${id}/redeem`, { method: 'POST', body: JSON.stringify(data) }),
+  taxRules: () => request<any[]>('/deposits/tax-rules'),
+  updateTaxRule: (code: string, data: any) => request<any>(`/deposits/tax-rules/${code}`, { method: 'PUT', body: JSON.stringify(data) }),
+};
+
 export const subscriptionsApi = {
   list: () => request<any[]>('/subscriptions'),
   create: (data: any) => request<any>('/subscriptions', { method: 'POST', body: JSON.stringify(data) }),

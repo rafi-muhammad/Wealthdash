@@ -19,6 +19,8 @@ import paylaterRouter from './routes/paylater.js';
 import splitBillsRouter from './routes/splitBills.js';
 import subscriptionsRouter from './routes/subscriptions.js';
 import peopleRouter from './routes/people.js';
+import depositsRouter from './routes/deposits.js';
+import { settleDueDeposits } from './services/depositSettlement.js';
 
 const app = express();
 const parsedPort = process.env.PORT !== undefined ? Number(process.env.PORT) : 3001;
@@ -34,6 +36,14 @@ app.use(express.json({ limit: '10mb' }));
 // Initialize Database
 // ──────────────────────────────────────────
 initializeDatabase();
+// Pencairan otomatis deposito jatuh tempo: saat startup, berkala tiap jam, dan saat data deposito dibuka.
+settleDueDeposits();
+if (!process.env.VITEST) {
+  const depositTimer = setInterval(() => {
+    try { settleDueDeposits(); } catch (err) { console.error('Deposit scheduler error:', err); }
+  }, 60 * 60 * 1000);
+  depositTimer.unref?.();
+}
 
 // ──────────────────────────────────────────
 // API Routes
@@ -53,6 +63,7 @@ app.use('/api/paylater', paylaterRouter);
 app.use('/api/split-bills', splitBillsRouter);
 app.use('/api/subscriptions', subscriptionsRouter);
 app.use('/api/people', peopleRouter);
+app.use('/api/deposits', depositsRouter);
 
 // ──────────────────────────────────────────
 // Health Check

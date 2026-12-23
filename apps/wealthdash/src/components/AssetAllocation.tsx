@@ -9,12 +9,14 @@ const AssetAllocation = () => {
     liquid: '#0284c7', // Blue
     savings: '#f59e0b', // Yellow/Orange
     investment: '#10b981', // Green
+    deposit: '#8b5cf6', // Purple
   };
 
   const clusterLabels: Record<string, string> = {
     liquid: 'Liquid Cash',
     savings: 'Savings',
     investment: 'Investment',
+    deposit: 'Deposito',
   };
 
   // Prepare data for recharts PieChart

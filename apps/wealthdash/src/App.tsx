@@ -9,6 +9,7 @@ import Transaksi from './pages/Transaksi';
 import Dompet from './pages/Dompet';
 import Settings from './pages/Settings';
 import WalletDetail from './pages/WalletDetail';
+import BankDetail from './pages/BankDetail';
 import Kategori from './pages/Kategori';
 import Anggaran from './pages/Anggaran';
 import TransactionModal from './components/modals/TransactionModal';
@@ -27,6 +28,7 @@ const DEFAULT_FEATURES: FeatureFlags = {
 function App() {
   const [activeTab, setActiveTab] = useState('Dashboard');
   const [selectedWalletId, setSelectedWalletId] = useState<string | null>(null);
+  const [selectedBankId, setSelectedBankId] = useState<string | null>(null);
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
   const [transactionEditData, setTransactionEditData] = useState<any>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -42,6 +44,11 @@ function App() {
   const handleSelectWallet = (id: string) => {
     setSelectedWalletId(id);
     setActiveTab('WalletDetail');
+  };
+
+  const handleSelectBank = (id: string) => {
+    setSelectedBankId(id);
+    setActiveTab('BankDetail');
   };
 
   const handleOpenTransaction = (txData?: any) => {
@@ -98,7 +105,15 @@ function App() {
           />
         )}
         {activeTab === 'Kategori' && <Kategori onBack={() => setActiveTab('Transaksi')} />}
-        {activeTab === 'Dompet' && <Dompet key={`dm-${refreshTrigger}`} onSelectWallet={handleSelectWallet} />}
+        {activeTab === 'Dompet' && <Dompet key={`dm-${refreshTrigger}`} onSelectWallet={handleSelectWallet} onSelectBank={handleSelectBank} />}
+        {activeTab === 'BankDetail' && selectedBankId && (
+          <BankDetail
+            key={`bd-${selectedBankId}-${refreshTrigger}`}
+            bankId={selectedBankId}
+            onBack={() => setActiveTab('Dompet')}
+            onSelectWallet={handleSelectWallet}
+          />
+        )}
         {activeTab === 'WalletDetail' && selectedWalletId && (
           <WalletDetail 
             key={`wd-${refreshTrigger}`}
@@ -111,7 +126,7 @@ function App() {
         {activeTab === 'Settings' && (
           <Settings onFeaturesChange={setFeatures} />
         )}
-        {activeTab !== 'Dashboard' && activeTab !== 'Analitik' && activeTab !== 'Investasi' && activeTab !== 'Tabungan' && activeTab !== 'Transaksi' && activeTab !== 'Dompet' && activeTab !== 'WalletDetail' && activeTab !== 'Kategori' && activeTab !== 'Anggaran' && activeTab !== 'Settings' && (
+        {activeTab !== 'Dashboard' && activeTab !== 'Analitik' && activeTab !== 'Investasi' && activeTab !== 'Tabungan' && activeTab !== 'Transaksi' && activeTab !== 'Dompet' && activeTab !== 'WalletDetail' && activeTab !== 'BankDetail' && activeTab !== 'Kategori' && activeTab !== 'Anggaran' && activeTab !== 'Settings' && (
           <div className="flex-1 flex items-center justify-center p-8 text-on-surface-variant">
             <p>Halaman {activeTab} sedang dalam pengembangan.</p>
           </div>

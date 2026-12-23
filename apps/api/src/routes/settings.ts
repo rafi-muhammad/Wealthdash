@@ -32,6 +32,8 @@ router.put('/:key', (req, res) => {
 // DELETE /api/settings/reset — Reset ALL data
 router.delete('/reset', (_req, res) => {
   const resetTx = db.transaction(() => {
+    db.prepare('DELETE FROM deposit_events').run();
+    db.prepare('DELETE FROM deposits').run();
     db.prepare('DELETE FROM stock_trades').run();
     db.prepare('DELETE FROM stock_holdings').run();
     db.prepare('DELETE FROM savings_deposits').run();
@@ -63,6 +65,7 @@ router.delete('/reset', (_req, res) => {
       enable_subscriptions: 'true',
       enable_recurring_templates: 'true',
       enable_reminders: 'true',
+      enable_deposits: 'false',
     };
     for (const [key, value] of Object.entries(featureDefaults)) {
       db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, value);

@@ -6,6 +6,7 @@ import { mkdirSync, existsSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { seedDefaultCategories, getSystemCategoryId } from '../utils/defaultCategories.js';
 import { rememberPerson } from '../utils/people.js';
+import { seedDepositTaxRules } from '../utils/depositTaxRules.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -140,6 +141,8 @@ export function initializeDatabase(): void {
       }
     };
 
+    addColumn('banks', 'deposit_enabled', 'INTEGER NOT NULL DEFAULT 0');
+    addColumn('deposits', 'bank_id', 'TEXT');
     addColumn('transactions', 'flow_kind', 'TEXT');
     addColumn('transactions', 'cash_effect', 'INTEGER NOT NULL DEFAULT 1');
     addColumn('transactions', 'source_type', 'TEXT');
@@ -166,6 +169,7 @@ export function initializeDatabase(): void {
       enable_subscriptions: 'true',
       enable_recurring_templates: 'true',
       enable_reminders: 'true',
+      enable_deposits: 'false',
     };
     const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
     for (const [key, value] of Object.entries(featureDefaults)) {
@@ -184,6 +188,9 @@ export function initializeDatabase(): void {
 
     // 2) Kategori bawaan (dapat diedit & diganti logo oleh pengguna).
     seedDefaultCategories(db);
+
+    // 2a) Aturan pajak deposito (konfigurasi di database, tidak menimpa aturan yang sudah diubah).
+    seedDepositTaxRules(db);
 
     // 2b) Simpan nama orang dari data lama (peserta patungan, anggota subscription, pihak utang/piutang).
     const existingNames = new Set<string>();

@@ -41,7 +41,9 @@ const TransactionFullTable = ({ transactions, pagination, onEdit, onDelete, onPa
               const display = getTypeDisplay(tx);
               const amountPrefix = tx.type === 'income' ? '+ ' : tx.type === 'expense' ? '- ' : '';
               const amountColor = tx.type === 'income' ? 'text-[#3B82F6]' : tx.type === 'expense' ? 'text-error' : 'text-on-surface';
-              const walletLabel = tx.type === 'transfer' ? `${tx.wallet_name} → ${tx.to_wallet_name}` : tx.wallet_name;
+              const walletLabel = tx.type === 'transfer'
+                ? (tx.to_wallet_name ? `${tx.wallet_name} → ${tx.to_wallet_name}` : `${tx.wallet_name} → Deposito`)
+                : tx.wallet_name;
               const isSystemTx = !!(tx.source_type || tx.flow_kind);
               const categoryLabel = tx.category_name || (tx.type === 'income' ? 'Pemasukan' : tx.type === 'expense' ? 'Tanpa kategori' : 'Transfer');
 

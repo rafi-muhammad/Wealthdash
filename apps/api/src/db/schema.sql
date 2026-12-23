@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS banks (
     name        TEXT NOT NULL UNIQUE,
     icon        TEXT NOT NULL DEFAULT 'account_balance',
     logo_path   TEXT,
+    deposit_enabled INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
@@ -182,6 +183,7 @@ INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_paylater', 'true');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_subscriptions', 'true');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_recurring_templates', 'true');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_reminders', 'true');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_deposits', 'false');
 
 
 -- ============================================================
@@ -374,3 +376,94 @@ CREATE TABLE IF NOT EXISTS subscription_period_members (
     obligation_id   TEXT,
     FOREIGN KEY (period_id) REFERENCES subscription_periods(id) ON DELETE CASCADE
 );
+
+-- ============================================================
+-- DEPOSIT_TAX_RULES: Konfigurasi aturan pajak bunga deposito
+-- ============================================================
+CREATE TABLE IF NOT EXISTS deposit_tax_rules (
+    id                  TEXT PRIMARY KEY,
+    code                TEXT NOT NULL UNIQUE,
+    name                TEXT NOT NULL,
+    product_type        TEXT NOT NULL,
+    rate_percent        REAL NOT NULL DEFAULT 0,
+    tiers               TEXT,  -- JSON [{min_days, max_days, rate_percent}] (opsional, berdasarkan tenor hari)
+    exemption_threshold INTEGER NOT NULL DEFAULT 0,  -- 0 = tidak ada pengecualian ambang
+    exemption_scope     TEXT NOT NULL DEFAULT 'aggregate',  -- aggregate = gabungan deposito + tabungan
+    law_reference       TEXT,
+    notes               TEXT,
+    effective_from      TEXT,
+    effective_to        TEXT,
+    is_active           INTEGER NOT NULL DEFAULT 1,
+    created_at          TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- ============================================================
+-- DEPOSITS: Kantong deposito terintegrasi dengan dompet
+-- ============================================================
+CREATE TABLE IF NOT EXISTS deposits (
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL,
+    bank_name               TEXT NOT NULL,
+    bank_id                 TEXT,
+    product_type            TEXT NOT NULL DEFAULT 'conventional_rp',
+    principal               INTEGER NOT NULL CHECK (principal > 0),
+    annual_rate             REAL NOT NULL,
+    start_date              TEXT NOT NULL,
+    tenor_months            INTEGER,
+    maturity_date           TEXT NOT NULL,
+    day_basis               INTEGER NOT NULL DEFAULT 365,
+    renewal_method          TEXT NOT NULL DEFAULT 'auto_redeem',
+    next_rate_percent       REAL,
+    source_wallet_id        TEXT NOT NULL,
+    destination_wallet_id   TEXT NOT NULL,
+    tax_mode                TEXT NOT NULL DEFAULT 'auto',
+    manual_tax_rate         REAL,
+    gross_interest          INTEGER NOT NULL DEFAULT 0,
+    tax_amount              INTEGER NOT NULL DEFAULT 0,
+    net_interest            INTEGER NOT NULL DEFAULT 0,
+    total_payout            INTEGER NOT NULL DEFAULT 0,
+    tax_rule_code           TEXT,
+    tax_rule_name           TEXT,
+    tax_rule_law            TEXT,
+    tax_rate_applied        REAL NOT NULL DEFAULT 0,
+    tax_exempt              INTEGER NOT NULL DEFAULT 0,
+    tax_basis_note          TEXT,
+    tax_aggregate_amount    INTEGER,
+    actual_gross_interest   INTEGER,
+    actual_tax_amount       INTEGER,
+    actual_net_interest     INTEGER,
+    actual_received_date    TEXT,
+    actual_note             TEXT,
+    status                  TEXT NOT NULL DEFAULT 'active',
+    redeemed_at             TEXT,
+    redeemed_gross_interest INTEGER,
+    redeemed_tax_amount     INTEGER,
+    redeemed_net_interest   INTEGER,
+    total_payout_realized   INTEGER,
+    rolled_over_to          TEXT,
+    parent_deposit_id       TEXT,
+    placement_tx_id         TEXT,
+    note                    TEXT,
+    created_at              TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at              TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (source_wallet_id) REFERENCES wallets(id) ON DELETE RESTRICT,
+    FOREIGN KEY (destination_wallet_id) REFERENCES wallets(id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_deposits_status ON deposits(status);
+CREATE INDEX IF NOT EXISTS idx_deposits_maturity ON deposits(maturity_date);
+
+-- ============================================================
+-- DEPOSIT_EVENTS: Riwayat aktivitas setiap deposito
+-- ============================================================
+CREATE TABLE IF NOT EXISTS deposit_events (
+    id          TEXT PRIMARY KEY,
+    deposit_id  TEXT NOT NULL,
+    event_type  TEXT NOT NULL,
+    description TEXT NOT NULL,
+    details     TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (deposit_id) REFERENCES deposits(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_deposit_events_deposit ON deposit_events(deposit_id);

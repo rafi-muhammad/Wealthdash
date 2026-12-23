@@ -60,6 +60,105 @@ function buildTxFilter(query: any, opts: { alias?: string } = {}): { clauses: st
   return { clauses, sql: clauses.length > 0 ? ' AND ' + clauses.join(' AND ') : '', params };
 }
 
+/**
+ * Tentukan titik tanggal pada sumbu chart berdasarkan filter tanggal/periode.
+ * Rentang pendek (<= 92 hari, minggu ini, bulan ini, hari ini) ditampilkan per hari;
+ * rentang panjang ditampilkan per bulan.
+ * Mengembalikan null jika tidak ada filter tanggal aktif (pakai default N bulan terakhir).
+ */
+function resolveFilterWindow(
+  query: any,
+  months: number,
+  now: Date
+): { keys: string[]; queryStart: string; queryEnd: string; grouping: 'day' | 'month' } | null {
+  const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00`).getTime());
+  const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const monthKeysBetween = (startKey: string, endKey: string) => {
+    const keys: string[] = [];
+    const [sy, sm] = startKey.split('-').map(Number);
+    const [ey, em] = endKey.split('-').map(Number);
+    const cursor = new Date(sy, sm - 1, 1);
+    const end = new Date(ey, em - 1, 1);
+    while (cursor <= end && keys.length < 120) {
+      keys.push(monthKey(cursor));
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
+    return keys;
+  };
+  const dayKeysBetween = (startStr: string, endStr: string) => {
+    const keys: string[] = [];
+    const [sy, sm, sd] = startStr.split('-').map(Number);
+    const [ey, em, ed] = endStr.split('-').map(Number);
+    const cursor = new Date(sy, sm - 1, sd);
+    const end = new Date(ey, em - 1, ed);
+    while (cursor <= end && keys.length < 370) {
+      keys.push(localDateStr(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return keys;
+  };
+  const windowForRange = (startStr: string, endStr: string) => {
+    if (startStr > endStr) return { keys: [], queryStart: startStr, queryEnd: endStr, grouping: 'day' as const };
+    const [sy, sm, sd] = startStr.split('-').map(Number);
+    const [ey, em, ed] = endStr.split('-').map(Number);
+    const diffDays = Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000);
+    if (diffDays <= 92) {
+      return { keys: dayKeysBetween(startStr, endStr), queryStart: startStr, queryEnd: endStr, grouping: 'day' as const };
+    }
+    return {
+      keys: monthKeysBetween(startStr.slice(0, 7), endStr.slice(0, 7)),
+      queryStart: startStr,
+      queryEnd: endStr,
+      grouping: 'month' as const,
+    };
+  };
+
+  const dateFrom = query.date_from ? String(query.date_from) : '';
+  const dateTo = query.date_to ? String(query.date_to) : '';
+  const from = isDate(dateFrom) ? dateFrom : '';
+  const to = isDate(dateTo) ? dateTo : '';
+
+  if (from || to) {
+    if (from && to) return windowForRange(from, to);
+    if (from) {
+      const todayStr = localDateStr(now);
+      return windowForRange(from, from > todayStr ? from : todayStr);
+    }
+    const [ey, em] = to.split('-').map(Number);
+    const start = new Date(ey, em - 1 - (months - 1), 1);
+    return windowForRange(localDateStr(start), to);
+  }
+
+  const period = query.period ? String(query.period) : '';
+  if (!period) return null;
+
+  if (period === 'today') {
+    const d = localDateStr(now);
+    return { keys: [d], queryStart: d, queryEnd: d, grouping: 'day' as const };
+  }
+  if (period === 'this_week') {
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((7 - now.getDay()) % 7));
+    const start = new Date(end);
+    start.setDate(end.getDate() - 6);
+    const startStr = localDateStr(start);
+    const endStr = localDateStr(end);
+    return { keys: dayKeysBetween(startStr, endStr), queryStart: startStr, queryEnd: endStr, grouping: 'day' as const };
+  }
+  if (period === 'this_year') {
+    const year = now.getFullYear();
+    const keys: string[] = [];
+    for (let m = 1; m <= 12; m++) keys.push(`${year}-${String(m).padStart(2, '0')}`);
+    return { keys, queryStart: `${year}-01-01`, queryEnd: `${year}-12-31`, grouping: 'month' as const };
+  }
+  if (/^\d{4}-\d{2}$/.test(period)) {
+    const [y, m] = period.split('-').map(Number);
+    const startStr = `${period}-01`;
+    const endStr = localDateStr(new Date(y, m, 0));
+    return { keys: dayKeysBetween(startStr, endStr), queryStart: startStr, queryEnd: endStr, grouping: 'day' as const };
+  }
+  return null;
+}
+
 // GET /api/analytics/overview — Dashboard summary cards
 router.get('/overview', (req, res) => {
   const { wallet_id, category_id, date_from, date_to, period } = req.query;
@@ -105,13 +204,17 @@ router.get('/overview', (req, res) => {
 
   const whereSQL = whereClauses.length > 0 ? ' AND ' + whereClauses.join(' AND ') : '';
 
-  // Total balance across all wallets
-  const totalBalance = db.prepare(
+  // Total balance across all wallets + pokok deposito aktif
+  const walletBalance = db.prepare(
     'SELECT COALESCE(SUM(balance), 0) as total FROM wallets'
   ).get() as { total: number };
+  const activeDepositPrincipal = db.prepare(
+    `SELECT COALESCE(SUM(principal), 0) as total FROM deposits WHERE status IN ('active', 'matured')`
+  ).get() as { total: number };
+  const totalBalance = { total: walletBalance.total + (activeDepositPrincipal?.total || 0) };
 
-  // Dynamic income
-  const incomeQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' ${whereSQL}`;
+  // Dynamic income (pokok deposito yang kembali bukan pemasukan baru)
+  const incomeQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') ${whereSQL}`;
   const monthlyIncome = db.prepare(incomeQuery).get(...params) as { total: number };
 
   // Dynamic expenses
@@ -128,7 +231,7 @@ router.get('/overview', (req, res) => {
   ).get(prevPeriod) as { total: number };
 
   const prevIncome = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE ? || '%'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') AND date LIKE ? || '%'`
   ).get(prevPeriod) as { total: number };
 
   // Expense & savings limits from settings
@@ -230,19 +333,27 @@ router.get('/cashflow', (req, res) => {
     queryEnd = `${year}-12-31`;
   } else {
     grouping = 'month';
-    for (let i = months - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    const filterWindow = resolveFilterWindow(req.query, months, now);
+    if (filterWindow) {
+      grouping = filterWindow.grouping;
+      keys = filterWindow.keys;
+      queryStart = filterWindow.queryStart;
+      queryEnd = filterWindow.queryEnd;
+    } else {
+      for (let i = months - 1; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+      }
+      queryStart = `${keys[0]}-01`;
+      queryEnd = `${keys[keys.length - 1]}-31`;
     }
-    queryStart = `${keys[0]}-01`;
-    queryEnd = `${keys[keys.length - 1]}-31`;
   }
 
   const filter = buildTxFilter(req.query);
   const groupExpr = grouping === 'day' ? 'date' : 'substr(date, 1, 7)';
   const rows = db.prepare(`
     SELECT ${groupExpr} as period,
-      COALESCE(SUM(CASE WHEN type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' THEN amount ELSE 0 END), 0) as income,
+      COALESCE(SUM(CASE WHEN type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') THEN amount ELSE 0 END), 0) as income,
       COALESCE(SUM(CASE WHEN type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' THEN amount ELSE 0 END), 0) as expense
     FROM transactions
     WHERE date >= ? AND date <= ?${filter.sql}
@@ -266,12 +377,22 @@ router.get('/category-trend', (req, res) => {
 
   const now = new Date();
   const periodKeys: string[] = [];
-  for (let i = months - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    periodKeys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  const filterWindow = resolveFilterWindow(req.query, months, now);
+  const grouping: 'day' | 'month' = filterWindow?.grouping || 'month';
+  let queryStart: string;
+  let queryEnd: string;
+  if (filterWindow) {
+    periodKeys.push(...filterWindow.keys);
+    queryStart = filterWindow.queryStart;
+    queryEnd = filterWindow.queryEnd;
+  } else {
+    for (let i = months - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      periodKeys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    queryStart = `${periodKeys[0]}-01`;
+    queryEnd = `${periodKeys[periodKeys.length - 1]}-31`;
   }
-  const startMonth = periodKeys[0];
-  const endMonth = periodKeys[periodKeys.length - 1];
 
   if (req.query.type && String(req.query.type) !== 'expense') {
     res.json(successResponse({ months: periodKeys, categories: [], rows: periodKeys.map(period => ({ period })) }));
@@ -279,8 +400,9 @@ router.get('/category-trend', (req, res) => {
   }
 
   const filter = buildTxFilter(req.query, { alias: 't' });
+  const groupExpr = grouping === 'day' ? 't.date' : 'substr(t.date, 1, 7)';
   const rawRows = db.prepare(`
-    SELECT substr(t.date, 1, 7) as period,
+    SELECT ${groupExpr} as period,
       COALESCE(c.name, 'Tanpa kategori') as category,
       c.icon, c.logo_path,
       SUM(t.amount) as total
@@ -288,9 +410,9 @@ router.get('/category-trend', (req, res) => {
     LEFT JOIN categories c ON t.category_id = c.id
     WHERE t.type = 'expense'
       AND COALESCE(t.flow_kind, '') != 'paylater_purchase'
-      AND substr(t.date, 1, 7) >= ? AND substr(t.date, 1, 7) <= ?${filter.sql}
+      AND t.date >= ? AND t.date <= ?${filter.sql}
     GROUP BY period, category
-  `).all(startMonth, endMonth, ...filter.params) as any[];
+  `).all(queryStart, queryEnd, ...filter.params) as any[];
 
   const totals = new Map<string, { name: string; total: number; icon: string | null; logo_path: string | null }>();
   for (const r of rawRows) {
@@ -401,9 +523,16 @@ router.get('/asset-allocation', (_req, res) => {
     ORDER BY CASE cluster WHEN 'liquid' THEN 1 WHEN 'savings' THEN 2 WHEN 'investment' THEN 3 END
   `).all();
 
-  const grandTotal = (data as any[]).reduce((sum, d) => sum + d.total, 0);
+  const depositRow = db.prepare(
+    `SELECT COALESCE(SUM(principal), 0) as total, COUNT(*) as cnt FROM deposits WHERE status IN ('active', 'matured')`
+  ).get() as { total: number; cnt: number };
+  const allocationData = [...(data as any[])];
+  if (depositRow && depositRow.total > 0) {
+    allocationData.push({ cluster: 'deposit', total: depositRow.total, wallet_count: depositRow.cnt });
+  }
+  const grandTotal = allocationData.reduce((sum, d) => sum + d.total, 0);
 
-  const allocation = (data as any[]).map(d => ({
+  const allocation = allocationData.map(d => ({
     ...d,
     percentage: grandTotal > 0 ? ((d.total / grandTotal) * 100).toFixed(1) : '0.0',
   }));
@@ -425,7 +554,7 @@ router.get('/savings-rate', (req, res) => {
     )
     SELECT 
       ms.period,
-      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE ms.period || '%'), 0) as income,
+      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') AND date LIKE ms.period || '%'), 0) as income,
       COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'paylater_purchase' AND date LIKE ms.period || '%'), 0) as expense
     FROM month_series ms
     ORDER BY ms.period ASC
