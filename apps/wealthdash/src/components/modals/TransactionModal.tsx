@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import ModalOverlay from './ModalOverlay';
 import { useApi, formatNumberString, parseNumberString } from '../../hooks/useApi';
-import { walletsApi, categoriesApi, transactionsApi, obligationsApi, paylaterApi, splitBillsApi } from '../../services/api';
+import { walletsApi, categoriesApi, transactionsApi, obligationsApi, paylaterApi, splitBillsApi, peopleApi } from '../../services/api';
 import type { FeatureFlags } from '../../types';
 
 interface TransactionModalProps {
@@ -44,7 +44,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
   const [sbMethod, setSbMethod] = useState<'equal' | 'custom'>('equal');
   const [sbPayer, setSbPayer] = useState('self');
   const [sbParticipants, setSbParticipants] = useState<{ name: string; share: string }[]>([
-    { name: 'Teman 1', share: '' },
+    { name: '', share: '' },
   ]);
 
   // PayLater state
@@ -57,6 +57,10 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
   // Fetch wallets and categories from API
   const { data: walletsData } = useApi(() => walletsApi.list(), [isOpen]);
   const { data: categoriesData } = useApi(() => categoriesApi.list(), [isOpen]);
+  const { data: peopleData } = useApi(
+    () => (isOpen ? peopleApi.list() : Promise.resolve([])),
+    [isOpen]
+  );
   const { data: paylaterAccountsData } = useApi(
     () => (isOpen && features?.paylater && otherActivity === 'paylater' ? paylaterApi.accounts() : Promise.resolve([])),
     [isOpen, otherActivity]
@@ -65,6 +69,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
   const wallets = walletsData?.wallets || [];
   const expenseCategories = categoriesData?.expense || [];
   const incomeCategories = categoriesData?.income || [];
+  const people = peopleData || [];
   const paylaterAccounts = paylaterAccountsData || [];
 
   // Effect to populate data when editing
@@ -95,7 +100,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
       setSbCategory('');
       setSbMethod('equal');
       setSbPayer('self');
-      setSbParticipants([{ name: 'Teman 1', share: '' }]);
+      setSbParticipants([{ name: '', share: '' }]);
       setPlAccountId('');
       setPlTitle('');
       setPlPrincipal('');
@@ -268,6 +273,9 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
 
   return (
     <ModalOverlay isOpen={isOpen} onClose={handleClose} title={editMode ? "Edit Transaksi" : "Tambah Transaksi"} width="max-w-lg">
+      <datalist id="people-list-tx">
+        {people.map((p: any) => <option key={p.id} value={p.name} />)}
+      </datalist>
       
       {/* Basic type tabs (hidden when recording another activity) */}
       {!otherActivity && (
@@ -437,7 +445,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
         <div className="flex flex-col gap-4">
           <div>
             <label className={labelClass}>{otherActivity === 'debt' ? 'Nama Kreditur' : 'Nama Debitur'}</label>
-            <input type="text" value={obCounterparty} onChange={e => setObCounterparty(e.target.value)} placeholder="Contoh: Andi" className={inputClass} />
+            <input type="text" list="people-list-tx" value={obCounterparty} onChange={e => setObCounterparty(e.target.value)} placeholder="Ketik atau pilih nama" className={inputClass} />
           </div>
           <div>
             <label className={labelClass}>Deskripsi / Keperluan</label>
@@ -516,7 +524,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
               <label className="font-body-sm text-body-sm text-on-surface-variant">Peserta Lain</label>
               <button
                 type="button"
-                onClick={() => setSbParticipants(prev => [...prev, { name: `Teman ${prev.length + 1}`, share: '' }])}
+                onClick={() => setSbParticipants(prev => [...prev, { name: '', share: '' }])}
                 className="text-xs text-secondary hover:underline"
               >
                 + Tambah Peserta
@@ -527,9 +535,10 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
                 <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
                   <input
                     type="text"
+                    list="people-list-tx"
                     value={p.name}
                     onChange={e => { const next = [...sbParticipants]; next[idx].name = e.target.value; setSbParticipants(next); }}
-                    placeholder="Nama peserta"
+                    placeholder="Ketik atau pilih nama"
                     className={`${inputClass} py-2 text-xs`}
                   />
                   <input

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useApi, formatRp, formatNumberString, parseNumberString } from '../hooks/useApi';
-import { obligationsApi, paylaterApi, splitBillsApi, walletsApi, categoriesApi } from '../services/api';
+import { obligationsApi, paylaterApi, splitBillsApi, walletsApi, categoriesApi, peopleApi } from '../services/api';
 import type { FeatureFlags } from '../types';
 import ModalOverlay from './modals/ModalOverlay';
 
@@ -65,6 +65,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const { data: splitBillsData, refetch: refetchSplitBills } = useApi(() => splitBillsApi.list(), []);
   const { data: walletsData } = useApi(() => walletsApi.list(), []);
   const { data: categoriesData } = useApi(() => categoriesApi.list(), []);
+  const { data: peopleData, refetch: refetchPeople } = useApi(() => peopleApi.list(), []);
 
   const debts = debtsData || [];
   const receivables = receivablesData || [];
@@ -75,6 +76,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const splitBills = splitBillsData || [];
   const wallets = walletsData?.wallets || [];
   const expenseCategories = categoriesData?.expense || [];
+  const people = peopleData || [];
 
   const refetchAll = () => {
     refetchDebts();
@@ -84,6 +86,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
     refetchInstallments();
     refetchPurchases();
     refetchSplitBills();
+    refetchPeople();
     onDataChanged?.();
   };
 
@@ -382,7 +385,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const [sbPayer, setSbPayer] = useState('self');
   const [sbNote, setSbNote] = useState('');
   const [sbParticipants, setSbParticipants] = useState<{ name: string; share_amount: string }[]>([
-    { name: 'Teman 1', share_amount: '' },
+    { name: '', share_amount: '' },
   ]);
 
   const openSplitModal = (bill?: any) => {
@@ -402,7 +405,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
         share_amount: bill.split_method === 'equal' ? '' : String(p.share_amount),
       })));
     } else {
-      setSbParticipants([{ name: 'Teman 1', share_amount: '' }]);
+      setSbParticipants([{ name: '', share_amount: '' }]);
     }
     setIsSplitOpen(true);
   };
@@ -610,6 +613,9 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
 
   return (
     <div className="flex flex-col gap-4">
+      <datalist id="people-list-ob">
+        {people.map((p: any) => <option key={p.id} value={p.name} />)}
+      </datalist>
       {/* Sub-navigation */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {availableTabs.map(t => (
@@ -830,7 +836,8 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
         <div className="flex flex-col gap-4">
           <input
             type="text"
-            placeholder={obModalDir === 'debt' ? 'Nama Kreditur (misal: Andi)' : 'Nama Debitur (misal: Budi)'}
+            list="people-list-ob"
+            placeholder={obModalDir === 'debt' ? 'Nama Kreditur (ketik atau pilih)' : 'Nama Debitur (ketik atau pilih)'}
             value={obCounterparty}
             onChange={e => setObCounterparty(e.target.value)}
             className={inputClass}
@@ -1185,7 +1192,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
               <span className="text-xs font-medium text-on-surface-variant">Peserta Lain</span>
               <button
                 type="button"
-                onClick={() => setSbParticipants(prev => [...prev, { name: `Teman ${prev.length + 1}`, share_amount: '' }])}
+                onClick={() => setSbParticipants(prev => [...prev, { name: '', share_amount: '' }])}
                 className="text-xs text-secondary hover:underline"
               >
                 + Tambah Peserta
@@ -1198,6 +1205,8 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
               <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
                 <input
                   type="text"
+                  list="people-list-ob"
+                  placeholder="Ketik atau pilih nama"
                   value={p.name}
                   onChange={e => {
                     const next = [...sbParticipants];

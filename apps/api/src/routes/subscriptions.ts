@@ -3,6 +3,7 @@ import db from '../db/connection.js';
 import { generateId, successResponse, errorResponse, safeInt } from '../utils/helpers.js';
 import { createLedgerTransaction, deleteObligationWithReversal, recomputeObligation, reverseTransaction } from '../utils/ledger.js';
 import { getSystemCategoryId } from '../utils/defaultCategories.js';
+import { rememberPerson } from '../utils/people.js';
 
 const router = Router();
 
@@ -151,6 +152,7 @@ router.post('/', (req, res) => {
           INSERT INTO subscription_members (id, subscription_id, name, is_self, custom_amount, joined_at, is_active)
           VALUES (?, ?, ?, ?, ?, ?, 1)
         `).run(generateId(), subId, String(m.name).trim(), m.is_self ? 1 : 0, m.custom_amount ? safeInt(m.custom_amount) : null, startDate);
+        if (!m.is_self) rememberPerson(db, m.name);
       }
     }
   });
@@ -270,7 +272,8 @@ router.post('/:id/members', (req, res) => {
   db.prepare(`
     INSERT INTO subscription_members (id, subscription_id, name, is_self, custom_amount, joined_at, is_active)
     VALUES (?, ?, ?, ?, ?, ?, 1)
-  `).run(id, req.params.id, String(name).trim(), is_self ? 1 : 0, custom_amount ? safeInt(custom_amount) : null, today);
+  `)  .run(id, req.params.id, String(name).trim(), is_self ? 1 : 0, custom_amount ? safeInt(custom_amount) : null, today);
+  if (!is_self) rememberPerson(db, name);
   res.status(201).json(successResponse(db.prepare('SELECT * FROM subscription_members WHERE id = ?').get(id), 'Anggota ditambahkan'));
 });
 
@@ -290,6 +293,9 @@ router.put('/:id/members/:memberId', (req, res) => {
     custom_amount !== undefined ? (custom_amount ? safeInt(custom_amount) : null) : member.custom_amount,
     member.id
   );
+  if (!(is_self !== undefined ? is_self : member.is_self)) {
+    rememberPerson(db, name && String(name).trim() ? name : member.name);
+  }
   res.json(successResponse(db.prepare('SELECT * FROM subscription_members WHERE id = ?').get(member.id), 'Anggota diperbarui'));
 });
 
@@ -362,6 +368,10 @@ router.post('/:id/generate-period', (req, res) => {
   const periodId = generateId();
 
   const genTx = db.transaction(() => {
+    for (const member of activeMembers) {
+      if (!member.is_self) rememberPerson(db, member.name);
+    }
+    if (!isSelfPayer) rememberPerson(db, payer_name);
     const shares = computePeriodShares(sub, activeMembers, totalAmount);
     const selfShare = shares.find(s => s.member.is_self);
     const ownPortion = selfShare ? selfShare.due : 0;

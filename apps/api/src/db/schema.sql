@@ -76,6 +76,16 @@ CREATE INDEX IF NOT EXISTS idx_transactions_wallet ON transactions(wallet_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id);
 
 -- ============================================================
+-- PEOPLE: Daftar nama orang yang pernah dipakai (peserta / anggota)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS people (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_people_name_unique ON people(LOWER(name));
+
+-- ============================================================
 -- BUDGETS: Tagihan wajib bulanan & wishlist belanja
 -- ============================================================
 CREATE TABLE IF NOT EXISTS budgets (

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApi, formatRp, formatNumberString, parseNumberString } from '../hooks/useApi';
-import { subscriptionsApi, walletsApi, obligationsApi } from '../services/api';
+import { subscriptionsApi, walletsApi, obligationsApi, peopleApi } from '../services/api';
 import type { FeatureFlags } from '../types';
 import ModalOverlay from './modals/ModalOverlay';
 
@@ -57,7 +57,9 @@ const statusBadge = (status: string) => {
 const SubscriptionManager = ({ features, onDataChanged, focusKind }: SubscriptionManagerProps) => {
   const { data: subsData, refetch: refetchSubs } = useApi(() => subscriptionsApi.list(), []);
   const { data: walletsData } = useApi(() => walletsApi.list(), []);
+  const { data: peopleData, refetch: refetchPeople } = useApi(() => peopleApi.list(), []);
   const wallets = walletsData?.wallets || [];
+  const people = peopleData || [];
 
   const canSubscriptions = features.subscriptions;
   const canTemplates = features.recurring_templates;
@@ -71,7 +73,14 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
 
   const refetchAll = () => {
     refetchSubs();
+    refetchPeople();
     onDataChanged?.();
+  };
+
+  const addMemberQuick = (personName: string) => {
+    const current = membersText.split(',').map(s => s.trim()).filter(Boolean);
+    if (current.some(n => n.toLowerCase() === personName.toLowerCase())) return;
+    setMembersText([...current, personName].join(', '));
   };
 
   // Create / Edit subscription modal
@@ -179,6 +188,7 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
       setMemberSelf(false);
       setMemberCustom('');
       await refetchSubs();
+      refetchPeople();
     } catch (err: any) {
       alert(err.message);
     }
@@ -326,6 +336,9 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
 
   return (
     <div className="flex flex-col gap-4">
+      <datalist id="people-list-sub">
+        {people.map((p: any) => <option key={p.id} value={p.name} />)}
+      </datalist>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-on-surface-variant">
           {focusKind === 'recurring_template'
@@ -479,6 +492,21 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
             <div>
               <label className="block text-xs text-on-surface-variant mb-1">Daftar Anggota Tetap (pisahkan dengan koma, tulis "Saya" untuk diri sendiri)</label>
               <input type="text" value={membersText} onChange={e => setMembersText(e.target.value)} className={inputClass} />
+              {people.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <span className="text-[11px] text-on-surface-variant">Pilih cepat:</span>
+                  {people.map((p: any) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onClick={() => addMemberQuick(p.name)}
+                      className="px-2 py-0.5 rounded-full bg-surface-container text-[11px] text-on-surface hover:bg-secondary hover:text-on-secondary transition-colors"
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <input type="text" placeholder="Catatan (opsional)" value={note} onChange={e => setNote(e.target.value)} className={inputClass} />
@@ -510,7 +538,7 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
             </div>
             <div className="border-t border-outline-variant/40 pt-3 flex flex-col gap-2">
               <h4 className="text-xs font-semibold text-on-surface-variant uppercase">Tambah Anggota</h4>
-              <input type="text" placeholder="Nama anggota" value={memberName} onChange={e => setMemberName(e.target.value)} className={inputClass} />
+              <input type="text" list="people-list-sub" placeholder="Ketik atau pilih nama anggota" value={memberName} onChange={e => setMemberName(e.target.value)} className={inputClass} />
               <div className="flex items-center gap-3">
                 <label className="flex items-center gap-2 text-sm text-on-surface">
                   <input type="checkbox" checked={memberSelf} onChange={e => setMemberSelf(e.target.checked)} />
@@ -561,7 +589,7 @@ const SubscriptionManager = ({ features, onDataChanged, focusKind }: Subscriptio
               </select>
             </div>
             {!genPayerSelf && (
-              <input type="text" placeholder="Nama pihak yang membayar" value={genPayerName} onChange={e => setGenPayerName(e.target.value)} className={inputClass} />
+              <input type="text" list="people-list-sub" placeholder="Ketik atau pilih nama pihak yang membayar" value={genPayerName} onChange={e => setGenPayerName(e.target.value)} className={inputClass} />
             )}
             <div>
               <label className="block text-xs text-on-surface-variant mb-1">Dompet Pembayaran</label>

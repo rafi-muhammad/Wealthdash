@@ -88,6 +88,9 @@ describe('Integrated finance smoke', () => {
     expect(obs.body.data[0].total_amount).toBe(150000);
 
     const billId = res.body.data.id;
+    const peopleAfterSplit = await request(app).get('/api/people');
+    expect(peopleAfterSplit.body.data.some((p: any) => p.name === 'Andi')).toBe(true);
+
     const del = await request(app).delete(`/api/split-bills/${billId}`);
     expect(del.status).toBe(200);
     expect(await balance(a)).toBe(1000000);
@@ -116,6 +119,10 @@ describe('Integrated finance smoke', () => {
     expect(p.total_amount).toBe(86900);
     const andi = p.members.find((m: any) => m.member_name === 'Andi');
     expect(andi.obligation_id).toBeTruthy();
+    const peopleAfterSub = await request(app).get('/api/people');
+    expect(peopleAfterSub.body.data.some((p: any) => p.name === 'Andi')).toBe(true);
+    expect(peopleAfterSub.body.data.some((p: any) => p.name === 'Budi')).toBe(true);
+    expect(peopleAfterSub.body.data.some((p: any) => p.name === 'Saya')).toBe(false);
 
     await request(app).post(`/api/obligations/${andi.obligation_id}/pay`).send({ amount: 17380, wallet_id: b, date: '2026-12-05' });
     expect(await balance(b)).toBe(17380);

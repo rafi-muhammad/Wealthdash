@@ -31,6 +31,7 @@ export function cleanDatabase(): void {
   db.exec('DELETE FROM savings_targets');
   db.exec('DELETE FROM budgets');
   db.exec('DELETE FROM transactions');
+  db.exec('DELETE FROM people');
   db.exec('DELETE FROM categories');
   db.exec('DELETE FROM wallets');
 }

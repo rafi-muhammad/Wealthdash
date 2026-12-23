@@ -3,6 +3,7 @@ import db from '../db/connection.js';
 import { generateId, successResponse, errorResponse, safeInt } from '../utils/helpers.js';
 import { createLedgerTransaction, deleteObligationWithReversal, reverseTransaction } from '../utils/ledger.js';
 import { getSystemCategoryId } from '../utils/defaultCategories.js';
+import { rememberPerson } from '../utils/people.js';
 
 const router = Router();
 
@@ -61,6 +62,9 @@ function applySplitBill(billId: string, payload: {
 }) {
   const { title, category, total_amount: total, date: txDate, split_method: method, note, wallet_id, participants: rawParticipants } = payload;
   const participants = normalizeParticipants(rawParticipants, total, method);
+  for (const p of participants) {
+    if (!p.is_self) rememberPerson(db, p.name);
+  }
 
   const payer = participants.find(p => p.is_payer)
     || participants.find(p => p.is_self && p.paid_amount >= total)

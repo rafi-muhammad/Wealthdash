@@ -18,6 +18,7 @@ import obligationsRouter from './routes/obligations.js';
 import paylaterRouter from './routes/paylater.js';
 import splitBillsRouter from './routes/splitBills.js';
 import subscriptionsRouter from './routes/subscriptions.js';
+import peopleRouter from './routes/people.js';
 
 const app = express();
 const parsedPort = process.env.PORT !== undefined ? Number(process.env.PORT) : 3001;
@@ -51,6 +52,7 @@ app.use('/api/obligations', obligationsRouter);
 app.use('/api/paylater', paylaterRouter);
 app.use('/api/split-bills', splitBillsRouter);
 app.use('/api/subscriptions', subscriptionsRouter);
+app.use('/api/people', peopleRouter);
 
 // ──────────────────────────────────────────
 // Health Check

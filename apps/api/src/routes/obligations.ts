@@ -3,6 +3,7 @@ import db from '../db/connection.js';
 import { generateId, successResponse, errorResponse, safeInt, recalculateWalletBalance } from '../utils/helpers.js';
 import { createLedgerTransaction, deleteObligationWithReversal, recomputeObligation } from '../utils/ledger.js';
 import { getSystemCategoryId, type SystemCategoryKey } from '../utils/defaultCategories.js';
+import { rememberPerson } from '../utils/people.js';
 
 const router = Router();
 
@@ -174,6 +175,7 @@ router.post('/', (req, res) => {
 
   try {
     createTx();
+    rememberPerson(db, counterparty);
   } catch (err: any) {
     res.status(400).json(errorResponse(err.message));
     return;

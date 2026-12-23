@@ -244,6 +244,10 @@ export const exportApi = {
 // ============================================================
 // Obligations, PayLater, Split Bills & Subscriptions
 // ============================================================
+export const peopleApi = {
+  list: () => request<{ id: string; name: string }[]>('/people'),
+};
+
 export const obligationsApi = {
   summary: () => request<any>('/obligations/summary'),
   list: (filters?: { direction?: string; source_type?: string; status?: string }) => {

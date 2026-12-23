@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { mkdirSync, existsSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { seedDefaultCategories, getSystemCategoryId } from '../utils/defaultCategories.js';
+import { rememberPerson } from '../utils/people.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -181,6 +182,17 @@ export function initializeDatabase(): void {
 
     // 2) Kategori bawaan (dapat diedit & diganti logo oleh pengguna).
     seedDefaultCategories(db);
+
+    // 2b) Simpan nama orang dari data lama (peserta patungan, anggota subscription, pihak utang/piutang).
+    const existingNames = new Set<string>();
+    const collectNames = (rows: any[]) => rows.forEach(r => { if (r?.name) existingNames.add(String(r.name).trim()); });
+    collectNames(db.prepare('SELECT DISTINCT name FROM split_bill_participants WHERE is_self = 0').all() as any[]);
+    collectNames(db.prepare('SELECT DISTINCT payer_name AS name FROM split_bills WHERE payer_is_self = 0 AND payer_name IS NOT NULL').all() as any[]);
+    collectNames(db.prepare('SELECT DISTINCT name FROM subscription_members WHERE is_self = 0').all() as any[]);
+    collectNames(db.prepare('SELECT DISTINCT member_name AS name FROM subscription_period_members WHERE is_self = 0').all() as any[]);
+    collectNames(db.prepare('SELECT DISTINCT payer_name AS name FROM subscription_periods WHERE payer_is_self = 0 AND payer_name IS NOT NULL').all() as any[]);
+    collectNames(db.prepare("SELECT DISTINCT counterparty AS name FROM obligations WHERE source_type = 'personal'").all() as any[]);
+    for (const name of existingNames) rememberPerson(db, name);
 
     const paylaterCat = getSystemCategoryId(db, 'paylater');
     const debtPayCat = getSystemCategoryId(db, 'debt_payment');

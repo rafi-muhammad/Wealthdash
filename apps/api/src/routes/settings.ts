@@ -49,6 +49,7 @@ router.delete('/reset', (_req, res) => {
     db.prepare('DELETE FROM paylater_purchases').run();
     db.prepare('DELETE FROM paylater_accounts').run();
     db.prepare('DELETE FROM transactions').run();
+    db.prepare('DELETE FROM people').run();
     db.prepare('DELETE FROM categories').run();
     db.prepare('DELETE FROM wallets').run();
     // Reset settings to defaults
