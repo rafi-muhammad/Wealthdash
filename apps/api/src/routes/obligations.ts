@@ -66,10 +66,13 @@ router.get('/summary', (_req, res) => {
 // GET /api/obligations/payments — Riwayat Pembayaran
 router.get('/payments', (_req, res) => {
   const payments = db.prepare(`
-    SELECT p.*, o.title as obligation_title, o.counterparty, o.direction, o.source_type, o.total_amount, o.paid_amount as ob_paid_amount, o.status as ob_status, o.due_date as ob_due_date, o.source_id as obligation_source_id, o.date as obligation_date, w.name as wallet_name
+    SELECT p.*, o.title as obligation_title, o.counterparty, o.direction, o.source_type, o.total_amount, o.paid_amount as ob_paid_amount, o.status as ob_status, o.due_date as ob_due_date, o.source_id as obligation_source_id, o.date as obligation_date, w.name as wallet_name,
+      tc.name as category_name, tc.icon as category_icon
     FROM obligation_payments p
     JOIN obligations o ON p.obligation_id = o.id
     LEFT JOIN wallets w ON p.wallet_id = w.id
+    LEFT JOIN transactions t ON t.id = p.transaction_id
+    LEFT JOIN categories tc ON tc.id = t.category_id
     ORDER BY p.date DESC, p.created_at DESC
     LIMIT 200
   `).all();
@@ -99,9 +102,10 @@ router.get('/', (req, res) => {
 
   const where = clauses.length > 0 ? 'WHERE ' + clauses.join(' AND ') : '';
   const rows = db.prepare(`
-    SELECT o.*,
+    SELECT o.*, c.name as category_name, c.icon as category_icon, c.logo_path as category_logo_path,
       (SELECT COALESCE(SUM(amount), 0) FROM obligation_payments p WHERE p.obligation_id = o.id) as payment_count
     FROM obligations o
+    LEFT JOIN categories c ON c.id = o.category_id
     ${where}
     ORDER BY
       CASE o.status WHEN 'unpaid' THEN 1 WHEN 'partial' THEN 2 WHEN 'paid' THEN 3 END,
@@ -114,15 +118,22 @@ router.get('/', (req, res) => {
 
 // GET /api/obligations/:id — Detail obligation + payment history
 router.get('/:id', (req, res) => {
-  const ob = db.prepare('SELECT * FROM obligations WHERE id = ?').get(req.params.id) as any;
+  const ob = db.prepare(`
+    SELECT o.*, c.name as category_name, c.icon as category_icon, c.logo_path as category_logo_path
+    FROM obligations o
+    LEFT JOIN categories c ON c.id = o.category_id
+    WHERE o.id = ?
+  `).get(req.params.id) as any;
   if (!ob) {
     res.status(404).json(errorResponse('Kewajiban tidak ditemukan'));
     return;
   }
   const payments = db.prepare(`
-    SELECT p.*, w.name as wallet_name
+    SELECT p.*, w.name as wallet_name, tc.name as category_name, tc.icon as category_icon
     FROM obligation_payments p
     LEFT JOIN wallets w ON p.wallet_id = w.id
+    LEFT JOIN transactions t ON t.id = p.transaction_id
+    LEFT JOIN categories tc ON tc.id = t.category_id
     WHERE p.obligation_id = ?
     ORDER BY p.date DESC, p.created_at DESC
   `).all(req.params.id);
@@ -132,7 +143,7 @@ router.get('/:id', (req, res) => {
 
 // POST /api/obligations — Create personal debt or receivable
 router.post('/', (req, res) => {
-  const { direction, counterparty, title, description, note, total_amount, date, due_date, wallet_id } = req.body;
+  const { direction, counterparty, title, description, note, total_amount, date, due_date, wallet_id, category_id } = req.body;
 
   if (!direction || !['debt', 'receivable'].includes(direction)) {
     res.status(400).json(errorResponse('direction must be debt or receivable'));
@@ -152,6 +163,20 @@ router.post('/', (req, res) => {
   const txDate = date || new Date().toISOString().split('T')[0];
   const id = generateId();
 
+  let expenseCategoryId: string | null = null;
+  if (direction === 'debt') {
+    if (category_id) {
+      const cat = db.prepare(`SELECT id FROM categories WHERE id = ? AND type = 'expense'`).get(category_id);
+      if (!cat) {
+        res.status(400).json(errorResponse('Kategori tidak valid'));
+        return;
+      }
+      expenseCategoryId = String(category_id);
+    } else {
+      expenseCategoryId = getSystemCategoryId(db, 'debt_payment');
+    }
+  }
+
   const createTx = db.transaction(() => {
     let originTxId: string | null = null;
     if (wallet_id && direction === 'receivable') {
@@ -169,9 +194,9 @@ router.post('/', (req, res) => {
     }
 
     db.prepare(`
-      INSERT INTO obligations (id, direction, source_type, counterparty, title, description, note, total_amount, paid_amount, date, due_date, status, wallet_id, origin_tx_id)
-      VALUES (?, ?, 'personal', ?, ?, ?, ?, ?, 0, ?, ?, 'unpaid', ?, ?)
-    `).run(id, direction, counterparty, title, description || null, note || null, amount, txDate, due_date || null, wallet_id || null, originTxId);
+      INSERT INTO obligations (id, direction, source_type, counterparty, title, description, note, total_amount, paid_amount, date, due_date, status, wallet_id, origin_tx_id, category_id)
+      VALUES (?, ?, 'personal', ?, ?, ?, ?, ?, 0, ?, ?, 'unpaid', ?, ?, ?)
+    `).run(id, direction, counterparty, title, description || null, note || null, amount, txDate, due_date || null, wallet_id || null, originTxId, expenseCategoryId);
   });
 
   try {
@@ -194,7 +219,7 @@ router.put('/:id', (req, res) => {
     return;
   }
 
-  const { counterparty, title, description, note, total_amount, date, due_date, wallet_id } = req.body;
+  const { counterparty, title, description, note, total_amount, date, due_date, wallet_id, category_id } = req.body;
   const newTotal = total_amount !== undefined ? safeInt(total_amount) : existing.total_amount;
   if (newTotal <= 0) {
     res.status(400).json(errorResponse('Nominal harus lebih besar dari nol'));
@@ -209,6 +234,23 @@ router.put('/:id', (req, res) => {
     return;
   }
 
+  const canEditCategory = existing.source_type === 'personal' && existing.direction === 'debt';
+  let newCategoryId: string | null = existing.category_id || null;
+  let categoryChanged = false;
+  if (canEditCategory && category_id !== undefined) {
+    if (category_id) {
+      const cat = db.prepare(`SELECT id FROM categories WHERE id = ? AND type = 'expense'`).get(category_id);
+      if (!cat) {
+        res.status(400).json(errorResponse('Kategori tidak valid'));
+        return;
+      }
+      newCategoryId = String(category_id);
+    } else {
+      newCategoryId = getSystemCategoryId(db, 'debt_payment');
+    }
+    categoryChanged = newCategoryId !== (existing.category_id || null);
+  }
+
   const newStatus = computeStatus(existing.paid_amount, newTotal);
   db.prepare(`
     UPDATE obligations
@@ -220,6 +262,7 @@ router.put('/:id', (req, res) => {
         date = ?,
         due_date = ?,
         wallet_id = ?,
+        category_id = ?,
         status = ?,
         updated_at = datetime('now', 'localtime')
     WHERE id = ?
@@ -232,9 +275,20 @@ router.put('/:id', (req, res) => {
     date || existing.date,
     due_date !== undefined ? (due_date || null) : existing.due_date,
     wallet_id !== undefined ? (wallet_id || null) : existing.wallet_id,
+    newCategoryId,
     newStatus,
     req.params.id
   );
+
+  if (categoryChanged && newCategoryId) {
+    const paymentTxs = db.prepare(`
+      SELECT DISTINCT transaction_id as tx_id FROM obligation_payments
+      WHERE obligation_id = ? AND transaction_id IS NOT NULL
+    `).all(req.params.id) as { tx_id: string }[];
+    for (const row of paymentTxs) {
+      db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?').run(newCategoryId, row.tx_id);
+    }
+  }
 
   // Sinkronkan judul & nominal ke data sumber terkait jika ada
   if (existing.source_type === 'subscription' && existing.source_id) {
@@ -285,10 +339,19 @@ function recordPayment(
  * yang dipilih di patungan; jika kosong, pakai kategori sistem "Pembayaran Utang".
  */
 function resolvePaymentCategoryId(ob: any, categoryKey: SystemCategoryKey): string {
-  if (ob.direction === 'debt' && ob.source_type === 'split_bill' && ob.source_id) {
-    const bill = db.prepare('SELECT category FROM split_bills WHERE id = ?').get(ob.source_id) as { category: string | null } | undefined;
-    const categoryId = findExpenseCategoryId(bill?.category);
-    if (categoryId) return categoryId;
+  if (ob.direction === 'debt') {
+    // PayLater dan langganan selalu memakai kategori otomatisnya masing-masing.
+    const usesAutoCategory = ob.source_type === 'paylater' || ob.source_type === 'subscription';
+    if (!usesAutoCategory) {
+      if (ob.category_id) {
+        const cat = db.prepare(`SELECT id FROM categories WHERE id = ? AND type = 'expense'`).get(ob.category_id) as { id: string } | undefined;
+        if (cat) return cat.id;
+      }
+      if (ob.source_type === 'split_bill' && ob.source_id) {
+        const bill = db.prepare('SELECT category FROM split_bills WHERE id = ?').get(ob.source_id) as { category: string | null } | undefined;
+        return findExpenseCategoryId(bill?.category) || getSystemCategoryId(db, 'split_bill');
+      }
+    }
   }
   return getSystemCategoryId(db, categoryKey);
 }
@@ -372,10 +435,11 @@ router.post('/batch-pay', (req, res) => {
       return { ob, amount };
     });
 
-    // Kelompokkan berdasarkan penerima + arah agar tujuan pembayaran jelas
+    // Kelompokkan berdasarkan penerima + arah + kategori agar kategori transaksi tercatat benar
     const groups = new Map<string, { ob: any; amount: number }[]>();
     for (const r of resolved) {
-      const key = `${r.ob.direction}::${r.ob.counterparty}`;
+      const meta = ledgerMetaForObligation(r.ob);
+      const key = `${r.ob.direction}::${r.ob.counterparty}::${resolvePaymentCategoryId(r.ob, meta.categoryKey)}`;
       const list = groups.get(key) || [];
       list.push(r);
       groups.set(key, list);

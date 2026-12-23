@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS obligations (
     status          TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'partial', 'paid')),
     wallet_id       TEXT,
     origin_tx_id    TEXT,
+    category_id     TEXT,  -- kategori pengeluaran saat utang dibayar
     created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );

@@ -205,8 +205,8 @@ function applySplitBill(billId: string, payload: {
       if (paid < p.share_amount) {
         obId = generateId();
         db.prepare(`
-          INSERT INTO obligations (id, direction, source_type, source_id, counterparty, title, description, note, total_amount, paid_amount, date, status, wallet_id)
-          VALUES (?, 'debt', 'split_bill', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO obligations (id, direction, source_type, source_id, counterparty, title, description, note, total_amount, paid_amount, date, status, wallet_id, category_id)
+          VALUES (?, 'debt', 'split_bill', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           obId,
           billId,
@@ -218,7 +218,8 @@ function applySplitBill(billId: string, payload: {
           paid,
           txDate,
           paid > 0 ? 'partial' : 'unpaid',
-          wallet_id
+          wallet_id,
+          expenseCategoryId
         );
 
         if (paid > 0) {
@@ -454,11 +455,16 @@ router.put('/:id', (req, res) => {
         bill.id
       );
       if (category !== undefined) {
-        // Perbarui kategori transaksi yang sudah tercatat untuk patungan ini.
+        // Perbarui kategori transaksi dan kewajiban utang yang sudah tercatat untuk patungan ini.
         if (bill.expense_tx_id) {
           db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?')
             .run(resolveExpenseCategoryId(newCategory), bill.expense_tx_id);
         }
+        const debtCategoryId = findExpenseCategoryId(newCategory) || getSystemCategoryId(db, 'split_bill');
+        db.prepare(`
+          UPDATE obligations SET category_id = ?
+          WHERE source_type = 'split_bill' AND source_id = ? AND direction = 'debt'
+        `).run(debtCategoryId, bill.id);
         const paymentTxs = db.prepare(`
           SELECT DISTINCT p.transaction_id as tx_id
           FROM obligation_payments p
@@ -466,11 +472,8 @@ router.put('/:id', (req, res) => {
           WHERE o.source_type = 'split_bill' AND o.source_id = ?
             AND o.direction = 'debt' AND p.transaction_id IS NOT NULL
         `).all(bill.id) as { tx_id: string }[];
-        if (paymentTxs.length > 0) {
-          const paymentCategoryId = findExpenseCategoryId(newCategory) || getSystemCategoryId(db, 'debt_payment');
-          for (const row of paymentTxs) {
-            db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?').run(paymentCategoryId, row.tx_id);
-          }
+        for (const row of paymentTxs) {
+          db.prepare('UPDATE transactions SET category_id = ? WHERE id = ?').run(debtCategoryId, row.tx_id);
         }
       }
       if (newTitle !== bill.title) {

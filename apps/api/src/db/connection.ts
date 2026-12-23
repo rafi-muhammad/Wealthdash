@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import { seedDefaultCategories, getSystemCategoryId } from '../utils/defaultCategories.js';
 import { rememberPerson } from '../utils/people.js';
 import { seedDepositTaxRules } from '../utils/depositTaxRules.js';
+import { findExpenseCategoryId } from '../utils/splitBillCategory.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -148,6 +149,7 @@ export function initializeDatabase(): void {
     addColumn('transactions', 'source_type', 'TEXT');
     addColumn('transactions', 'source_id', 'TEXT');
     addColumn('obligations', 'origin_tx_id', 'TEXT');
+    addColumn('obligations', 'category_id', 'TEXT');
     addColumn('split_bills', 'wallet_id', 'TEXT');
     addColumn('split_bills', 'payer_is_self', 'INTEGER NOT NULL DEFAULT 1');
     addColumn('split_bills', 'payer_name', 'TEXT');
@@ -191,6 +193,21 @@ export function initializeDatabase(): void {
 
     // 2a) Aturan pajak deposito (konfigurasi di database, tidak menimpa aturan yang sudah diubah).
     seedDepositTaxRules(db);
+
+    // 2a2) Kategori utang patungan mengikuti kategori patungannya (jika belum diisi).
+    const splitBillDebtObs = db.prepare(`
+      SELECT o.id, b.category
+      FROM obligations o
+      JOIN split_bills b ON b.id = o.source_id
+      WHERE o.source_type = 'split_bill' AND o.direction = 'debt' AND o.category_id IS NULL
+    `).all() as { id: string; category: string | null }[];
+    if (splitBillDebtObs.length > 0) {
+      const defaultSplitCategory = getSystemCategoryId(db, 'split_bill');
+      for (const row of splitBillDebtObs) {
+        const catId = findExpenseCategoryId(row.category) || defaultSplitCategory;
+        db.prepare('UPDATE obligations SET category_id = ? WHERE id = ?').run(catId, row.id);
+      }
+    }
 
     // 2b) Simpan nama orang dari data lama (peserta patungan, anggota subscription, pihak utang/piutang).
     const existingNames = new Set<string>();

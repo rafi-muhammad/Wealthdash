@@ -54,6 +54,18 @@ const isSplitBillSettled = (sb: any): boolean => {
   });
 };
 
+/** Nama kategori pengeluaran yang dipakai sebuah kewajiban. */
+const obligationCategoryLabel = (ob: any): string | null => {
+  if (!ob) return null;
+  if (ob.category_name) return ob.category_name;
+  if (ob.source_type === 'paylater') return 'Cicilan & PayLater';
+  if (ob.source_type === 'split_bill') return 'Patungan';
+  if (ob.source_type === 'subscription') return 'Langganan';
+  if (ob.source_type === 'personal' && ob.direction === 'debt') return 'Pembayaran Utang';
+  if (ob.source_type === 'personal' && ob.direction === 'receivable') return 'Pemberian Piutang';
+  return null;
+};
+
 const statusBadge = (status: string, dueDate?: string | null) => {
   const today = new Date().toISOString().split('T')[0];
   if (status === 'paid') {
@@ -227,6 +239,9 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const [obWalletId, setObWalletId] = useState('');
   const [obDescription, setObDescription] = useState('');
   const [obNote, setObNote] = useState('');
+  const [obCategoryId, setObCategoryId] = useState('');
+  const [obCanEditCategory, setObCanEditCategory] = useState(false);
+  const [obEditSourceType, setObEditSourceType] = useState<string | null>(null);
 
   const openObligationModal = (direction: 'debt' | 'receivable', existing?: any) => {
     setObModalDir(direction);
@@ -239,6 +254,9 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
     setObWalletId(existing?.wallet_id || '');
     setObDescription(existing?.description || '');
     setObNote(existing?.note || '');
+    setObCategoryId(existing?.category_id || '');
+    setObEditSourceType(existing?.source_type || null);
+    setObCanEditCategory(direction === 'debt' && (!existing || existing.source_type === 'personal'));
   };
 
   const handleSaveObligation = async () => {
@@ -246,7 +264,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
       alert('Lengkapi pihak, judul, dan nominal.');
       return;
     }
-    const payload = {
+    const payload: any = {
       direction: obModalDir,
       counterparty: obCounterparty.trim(),
       title: obTitle.trim(),
@@ -257,6 +275,9 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
       due_date: obDueDate || null,
       wallet_id: obWalletId || null,
     };
+    if (obCanEditCategory) {
+      payload.category_id = obCategoryId || null;
+    }
     try {
       if (obEditId) {
         await obligationsApi.update(obEditId, payload);
@@ -616,6 +637,12 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                           <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant">
                             {sourceLabelMap[d.source_type] || d.source_type}
                           </span>
+                          {isDebt && obligationCategoryLabel(d) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-low text-[11px] text-on-surface-variant">
+                              <span className="material-symbols-outlined text-[13px]">{d.category_icon || 'sell'}</span>
+                              {obligationCategoryLabel(d)}
+                            </span>
+                          )}
                           {statusBadge(d.status, d.due_date)}
                         </div>
                         <p className="text-xs text-on-surface-variant mt-0.5">
@@ -898,6 +925,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                           onClick={() => openPay({
                             id: inst.obligation_id,
                             direction: 'debt',
+                            source_type: 'paylater',
                             title: `${inst.purchase_title} (Cicilan ${inst.installment_no}/${inst.tenor})`,
                             counterparty: inst.provider,
                             total_amount: inst.total_due,
@@ -939,12 +967,18 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                       <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface-container text-on-surface-variant">
                         {sourceLabelMap[p.source_type] || p.source_type || 'Lainnya'}
                       </span>
-                      {p.ob_status && (
-                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${obligationStatusPill(p.ob_status)}`}>
-                          {obligationStatusLabel(p.ob_status)}
-                        </span>
-                      )}
-                    </div>
+                                                {p.ob_status && (
+                            <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${obligationStatusPill(p.ob_status)}`}>
+                              {obligationStatusLabel(p.ob_status)}
+                            </span>
+                          )}
+                          {p.category_name && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface-container-low text-on-surface-variant">
+                              <span className="material-symbols-outlined text-[13px]">{p.category_icon || 'sell'}</span>
+                              {p.category_name}
+                            </span>
+                          )}
+                        </div>
                     <p className="text-xs text-on-surface-variant mt-1">
                       {p.counterparty} • {p.date} {p.wallet_name ? `• ${p.wallet_name}` : ''} {p.note ? `• ${p.note}` : ''}{p.fee ? ` • Biaya ${formatRp(p.fee)}` : ''}
                     </p>
@@ -1008,6 +1042,26 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
               <input type="date" value={obDueDate} onChange={e => setObDueDate(e.target.value)} className={inputClass} />
             </div>
           </div>
+          {obCanEditCategory && (
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">Kategori Pengeluaran</label>
+              <select value={obCategoryId} onChange={e => setObCategoryId(e.target.value)} className={inputClass}>
+                <option value="">Default — Pembayaran Utang</option>
+                {expenseCategories.map((c: any) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <p className="text-[11px] text-on-surface-variant mt-1">Kategori ini dipakai saat utang dibayar dan tercatat di transaksi.</p>
+            </div>
+          )}
+          {!obCanEditCategory && obModalDir === 'debt' && obEditId && (
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">Kategori Pengeluaran</label>
+              <p className="text-xs bg-surface-container-low rounded-lg px-3 py-2 text-on-surface-variant">
+                {obligationCategoryLabel({ source_type: obEditSourceType, direction: 'debt' }) || 'Otomatis'} — otomatis mengikuti {sourceLabelMap[obEditSourceType || ''] || 'sumber terkait'}.
+              </p>
+            </div>
+          )}
           <input
             type="text"
             placeholder="Deskripsi (opsional)"
@@ -1174,6 +1228,12 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
                     <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface-container text-on-surface-variant">
                       {sourceLabelMap[detailData.source_type] || detailData.source_type}
                     </span>
+                    {detailData.direction === 'debt' && obligationCategoryLabel(detailData) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface-container-low text-on-surface-variant">
+                        <span className="material-symbols-outlined text-[13px]">{detailData.category_icon || 'sell'}</span>
+                        {obligationCategoryLabel(detailData)}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-on-surface-variant mt-0.5">
                     {detailData.direction === 'debt' ? 'Kreditur' : 'Debitur'}: {detailData.counterparty}
@@ -1255,6 +1315,11 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
             <div className="bg-surface-container-low rounded-xl p-3 text-xs">
               <p className="font-semibold text-on-surface">{payTarget.title}</p>
               <p className="text-on-surface-variant">Sisa: {formatRp(payTarget.total_amount - payTarget.paid_amount)}</p>
+              {payTarget.direction === 'debt' && (
+                <p className="text-on-surface-variant mt-0.5">
+                  Kategori: {obligationCategoryLabel(payTarget) || 'Pembayaran Utang'}
+                </p>
+              )}
             </div>
             <input
               type="text"
@@ -1325,7 +1390,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-on-surface-variant">Pembayaran dikelompokkan per penerima.</p>
+          <p className="text-[11px] text-on-surface-variant">Pembayaran dikelompokkan per penerima dan kategori.</p>
           <select
             value={batchWalletId}
             onChange={e => setBatchWalletId(e.target.value)}
