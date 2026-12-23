@@ -6,109 +6,139 @@ interface AnggaranFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   mode: 'bill' | 'wishlist';
+  initialData?: any;
+  wallets?: any[];
   onSave?: (data: any) => void;
 }
 
-const AnggaranFormModal = ({ isOpen, onClose, mode, onSave }: AnggaranFormModalProps) => {
+const inputClass = 'w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md';
+
+const AnggaranFormModal = ({ isOpen, onClose, mode, initialData, wallets = [], onSave }: AnggaranFormModalProps) => {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('');
-  const [billType, setBillType] = useState('Wajib');
+  const [billType, setBillType] = useState('wajib');
+  const [dueDate, setDueDate] = useState('');
+  const [walletId, setWalletId] = useState('');
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     if (isOpen) {
-      setName('');
-      setAmount('');
-      setCategory('');
-      setBillType('Wajib');
+      setName(initialData?.name || '');
+      setAmount(initialData ? formatNumberString(initialData.estimate) : '');
+      setCategory(initialData?.category || '');
+      setBillType(initialData?.type === 'langganan' ? 'langganan' : 'wajib');
+      setDueDate(initialData?.due_date || '');
+      setWalletId(initialData?.wallet_id || '');
+      setNote(initialData?.note || '');
     }
-  }, [isOpen]);
+  }, [isOpen, initialData]);
 
   const isWishlist = mode === 'wishlist';
+  const isEdit = !!initialData;
 
   return (
-    <ModalOverlay 
-      isOpen={isOpen} 
-      onClose={onClose} 
-      title={isWishlist ? "Tambah Wishlist Baru" : "Tambah Tagihan Baru"} 
+    <ModalOverlay
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEdit ? (isWishlist ? 'Edit Wishlist' : 'Edit Tagihan') : (isWishlist ? 'Tambah Wishlist Baru' : 'Tambah Tagihan Baru')}
       width="max-w-md"
     >
       <div className="flex flex-col gap-5">
-        
-        {/* Name Field */}
         <div>
           <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">
             Nama {isWishlist ? 'Barang' : 'Tagihan'}
           </label>
-          <input 
-            type="text" 
+          <input
+            type="text"
             placeholder={isWishlist ? "Contoh: Sepatu Baru, Meja Kerja" : "Contoh: Uang Kos, Internet, Netflix"}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md"
+            className={inputClass}
           />
         </div>
 
-        {/* Amount Field */}
         <div>
           <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">
             Perkiraan Harga / Biaya
           </label>
           <div className="relative">
             <span className="absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant font-bold">Rp</span>
-            <input 
-              type="text" 
+            <input
+              type="text"
               placeholder="0"
               value={amount}
               onChange={(e) => setAmount(formatNumberString(e.target.value))}
-              className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 pl-12 pr-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md"
+              className={`${inputClass} pl-12`}
             />
           </div>
         </div>
 
-        {/* Category Field */}
         <div>
           <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Kategori</label>
-          <input 
-            type="text" 
+          <input
+            type="text"
             placeholder={isWishlist ? "Contoh: Gadget, Fashion, Kosan" : "Contoh: Utilitas, Hiburan, Kebutuhan"}
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md"
+            className={inputClass}
           />
         </div>
 
-        {/* Type Field - Only for Bills */}
         {!isWishlist && (
-          <div>
-            <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Tipe Pengeluaran</label>
-            <div className="flex bg-surface-container-low rounded-lg p-1 border border-outline-variant/30">
-              <button
-                onClick={() => setBillType('Wajib')}
-                className={`flex-1 py-2 rounded-md font-label-caps text-[12px] font-semibold transition-colors ${billType === 'Wajib' ? 'bg-secondary text-on-secondary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container'}`}
-              >
-                Wajib Pokok
-              </button>
-              <button
-                onClick={() => setBillType('Langganan')}
-                className={`flex-1 py-2 rounded-md font-label-caps text-[12px] font-semibold transition-colors ${billType === 'Langganan' ? 'bg-secondary text-on-secondary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container'}`}
-              >
-                Langganan
-              </button>
+          <>
+            <div>
+              <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Tipe Pengeluaran</label>
+              <div className="flex bg-surface-container-low rounded-lg p-1 border border-outline-variant/30">
+                <button
+                  type="button"
+                  onClick={() => setBillType('wajib')}
+                  className={`flex-1 py-2 rounded-md font-label-caps text-[12px] font-semibold transition-colors ${billType === 'wajib' ? 'bg-secondary text-on-secondary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container'}`}
+                >
+                  Wajib Pokok
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillType('langganan')}
+                  className={`flex-1 py-2 rounded-md font-label-caps text-[12px] font-semibold transition-colors ${billType === 'langganan' ? 'bg-secondary text-on-secondary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container'}`}
+                >
+                  Langganan
+                </button>
+              </div>
             </div>
-          </div>
+            <div>
+              <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Tanggal Jatuh Tempo (opsional)</label>
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Dompet Pembayaran (opsional)</label>
+              <select value={walletId} onChange={(e) => setWalletId(e.target.value)} className={inputClass}>
+                <option value="">Gunakan dompet default</option>
+                {wallets.map((w: any) => (
+                  <option key={w.id} value={w.id}>{w.name}</option>
+                ))}
+              </select>
+            </div>
+          </>
         )}
 
-        {/* Action Buttons */}
-        <div className="mt-4">
-          <button 
+        <div>
+          <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Catatan (opsional)</label>
+          <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Catatan tambahan" className={inputClass} />
+        </div>
+
+        <div className="mt-2">
+          <button
             onClick={() => {
               if (!name || !amount) return;
               onSave?.({
                 name: name.trim(),
                 estimate: parseNumberString(amount),
                 category: category || null,
-                type: isWishlist ? 'wishlist' : billType.toLowerCase(),
+                type: isWishlist ? 'wishlist' : billType,
+                due_date: dueDate || null,
+                wallet_id: walletId || null,
+                note: note || null,
               });
             }}
             disabled={!name || !amount}
@@ -118,7 +148,6 @@ const AnggaranFormModal = ({ isOpen, onClose, mode, onSave }: AnggaranFormModalP
             Simpan
           </button>
         </div>
-
       </div>
     </ModalOverlay>
   );

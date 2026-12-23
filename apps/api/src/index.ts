@@ -14,9 +14,14 @@ import savingsRouter from './routes/savings.js';
 import investmentsRouter from './routes/investments.js';
 import settingsRouter from './routes/settings.js';
 import exportRouter from './routes/export.js';
+import obligationsRouter from './routes/obligations.js';
+import paylaterRouter from './routes/paylater.js';
+import splitBillsRouter from './routes/splitBills.js';
+import subscriptionsRouter from './routes/subscriptions.js';
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const parsedPort = process.env.PORT !== undefined ? Number(process.env.PORT) : 3001;
+const PORT = Number.isFinite(parsedPort) ? parsedPort : 3001;
 
 // ──────────────────────────────────────────
 // Middleware
@@ -42,6 +47,10 @@ app.use('/api/savings', savingsRouter);
 app.use('/api/investments', investmentsRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/export', exportRouter);
+app.use('/api/obligations', obligationsRouter);
+app.use('/api/paylater', paylaterRouter);
+app.use('/api/split-bills', splitBillsRouter);
+app.use('/api/subscriptions', subscriptionsRouter);
 
 // ──────────────────────────────────────────
 // Health Check
@@ -63,14 +72,17 @@ app.use(errorHandler);
 // ──────────────────────────────────────────
 // Start Server
 // ──────────────────────────────────────────
-app.listen(PORT, () => {
-  console.log('');
-  console.log('  ╔════════════════════════════════════════╗');
-  console.log('  ║   🏦 WealthDash API Server Running     ║');
-  console.log(`  ║   📡 http://localhost:${PORT}             ║`);
-  console.log('  ║   📊 Database: SQLite (WAL mode)       ║');
-  console.log('  ╚════════════════════════════════════════╝');
-  console.log('');
-});
+// Saat dijalankan lewat test runner, server diikat oleh setup test (port ephemeral).
+if (!process.env.VITEST) {
+  app.listen(PORT, () => {
+    console.log('');
+    console.log('  ╔════════════════════════════════════════╗');
+    console.log('  ║   🏦 WealthDash API Server Running     ║');
+    console.log(`  ║   📡 http://localhost:${PORT}             ║`);
+    console.log('  ║   📊 Database: SQLite (WAL mode)       ║');
+    console.log('  ╚════════════════════════════════════════╝');
+    console.log('');
+  });
+}
 
 export default app;

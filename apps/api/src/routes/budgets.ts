@@ -25,17 +25,18 @@ router.get('/', (req, res) => {
 
     if (latestPeriod) {
       const itemsToCopy = db.prepare(
-        `SELECT name, category, type, estimate, details FROM budgets WHERE period = ? AND type IN ('wajib', 'langganan')`
+        `SELECT name, category, type, estimate, details, wallet_id, note FROM budgets WHERE period = ? AND type IN ('wajib', 'langganan')`
       ).all(latestPeriod.period) as any[];
 
       const insert = db.prepare(`
-        INSERT INTO budgets (id, name, category, type, estimate, details, period, is_done)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+        INSERT INTO budgets (id, name, category, type, estimate, details, wallet_id, note, period, due_date, is_done)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
       `);
 
       const insertTx = db.transaction((items: any[]) => {
         for (const item of items) {
-          insert.run(generateId(), item.name, item.category, item.type, item.estimate, item.details, period);
+          const dueDate = item.type === 'wajib' || item.type === 'langganan' ? `${period}-01` : null;
+          insert.run(generateId(), item.name, item.category, item.type, item.estimate, item.details, item.wallet_id || null, item.note || null, period, dueDate);
         }
       });
       insertTx(itemsToCopy);
@@ -64,7 +65,7 @@ router.get('/', (req, res) => {
 
 // POST /api/budgets — Create budget item
 router.post('/', (req, res) => {
-  const { name, category, type, estimate, details, period } = req.body;
+  const { name, category, type, estimate, details, period, due_date, wallet_id, note } = req.body;
 
   if (!name || !type) {
     res.status(400).json(errorResponse('Name and type are required'));
@@ -78,9 +79,20 @@ router.post('/', (req, res) => {
 
   const id = generateId();
   db.prepare(`
-    INSERT INTO budgets (id, name, category, type, estimate, details, period)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(id, name, category || null, type, estimate || 0, details ? JSON.stringify(details) : null, period || currentPeriod());
+    INSERT INTO budgets (id, name, category, type, estimate, details, period, due_date, wallet_id, note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    name,
+    category || null,
+    type,
+    estimate || 0,
+    details ? JSON.stringify(details) : null,
+    period || currentPeriod(),
+    due_date || null,
+    wallet_id || null,
+    note || null
+  );
 
   const budget = db.prepare('SELECT * FROM budgets WHERE id = ?').get(id);
   res.status(201).json(successResponse(budget, 'Budget item created'));
@@ -88,22 +100,36 @@ router.post('/', (req, res) => {
 
 // PUT /api/budgets/:id — Update budget item
 router.put('/:id', (req, res) => {
-  const existing = db.prepare('SELECT * FROM budgets WHERE id = ?').get(req.params.id);
+  const existing = db.prepare('SELECT * FROM budgets WHERE id = ?').get(req.params.id) as any;
   if (!existing) {
     res.status(404).json(errorResponse('Budget item not found'));
     return;
   }
 
-  const { name, category, estimate, details } = req.body;
+  const { name, category, estimate, details, due_date, wallet_id, note, type } = req.body;
 
   db.prepare(`
     UPDATE budgets
-    SET name = COALESCE(?, name),
-        category = COALESCE(?, category),
-        estimate = COALESCE(?, estimate),
-        details = COALESCE(?, details)
+    SET name = ?,
+        category = ?,
+        estimate = ?,
+        details = ?,
+        due_date = ?,
+        wallet_id = ?,
+        note = ?,
+        type = ?
     WHERE id = ?
-  `).run(name, category, estimate, details ? JSON.stringify(details) : null, req.params.id);
+  `).run(
+    name !== undefined && String(name).trim() ? String(name).trim() : existing.name,
+    category !== undefined ? (category || null) : existing.category,
+    estimate !== undefined ? estimate : existing.estimate,
+    details !== undefined ? (details ? JSON.stringify(details) : existing.details) : existing.details,
+    due_date !== undefined ? (due_date || null) : existing.due_date,
+    wallet_id !== undefined ? (wallet_id || null) : existing.wallet_id,
+    note !== undefined ? (note || null) : existing.note,
+    ['wajib', 'langganan', 'wishlist'].includes(type) ? type : existing.type,
+    req.params.id
+  );
 
   const updated = db.prepare('SELECT * FROM budgets WHERE id = ?').get(req.params.id);
   res.json(successResponse(updated, 'Budget item updated'));
@@ -124,8 +150,8 @@ router.patch('/:id/toggle', (req, res) => {
 
   if (newStatus === 1) {
     // Marking as DONE → auto-create expense transaction
-    // Priority: 1) wallet_id from request body, 2) default_wallet from settings, 3) first liquid wallet
-    let walletId = wallet_id;
+    // Priority: 1) wallet_id from request body, 2) wallet saved on the bill, 3) default_wallet, 4) first liquid wallet
+    let walletId = wallet_id || existing.wallet_id;
     if (!walletId) {
       const defaultSetting = db.prepare(`SELECT value FROM settings WHERE key = 'default_wallet'`).get() as { value: string } | undefined;
       walletId = defaultSetting?.value;

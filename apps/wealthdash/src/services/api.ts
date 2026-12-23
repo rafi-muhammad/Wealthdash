@@ -235,3 +235,67 @@ export const exportApi = {
     document.body.removeChild(a);
   },
 };
+
+
+// ============================================================
+// Obligations, PayLater, Split Bills & Subscriptions
+// ============================================================
+export const obligationsApi = {
+  summary: () => request<any>('/obligations/summary'),
+  list: (filters?: { direction?: string; source_type?: string; status?: string }) => {
+    const params = new URLSearchParams();
+    if (filters?.direction) params.set('direction', filters.direction);
+    if (filters?.source_type) params.set('source_type', filters.source_type);
+    if (filters?.status) params.set('status', filters.status);
+    const qs = params.toString();
+    return request<any[]>(`/obligations${qs ? '?' + qs : ''}`);
+  },
+  get: (id: string) => request<any>(`/obligations/${id}`),
+  create: (data: any) => request<any>('/obligations', { method: 'POST', body: JSON.stringify(data) }),
+  update: (id: string, data: any) => request<any>(`/obligations/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  pay: (id: string, data: { amount: number; fee?: number; wallet_id?: string | null; date?: string; note?: string }) =>
+    request<any>(`/obligations/${id}/pay`, { method: 'POST', body: JSON.stringify(data) }),
+  batchPay: (data: { items: { obligation_id: string; amount: number }[]; wallet_id?: string | null; date?: string; note?: string }) =>
+    request<any>('/obligations/batch-pay', { method: 'POST', body: JSON.stringify(data) }),
+  payments: () => request<any[]>('/obligations/payments'),
+  delete: (id: string) => request<null>(`/obligations/${id}`, { method: 'DELETE' }),
+};
+
+export const paylaterApi = {
+  accounts: () => request<any[]>('/paylater/accounts'),
+  createAccount: (data: any) => request<any>('/paylater/accounts', { method: 'POST', body: JSON.stringify(data) }),
+  updateAccount: (id: string, data: any) => request<any>(`/paylater/accounts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteAccount: (id: string) => request<null>(`/paylater/accounts/${id}`, { method: 'DELETE' }),
+  installments: (filters?: { account_id?: string; status?: string }) => {
+    const params = new URLSearchParams();
+    if (filters?.account_id) params.set('account_id', filters.account_id);
+    if (filters?.status) params.set('status', filters.status);
+    const qs = params.toString();
+    return request<any[]>(`/paylater/installments${qs ? '?' + qs : ''}`);
+  },
+  purchases: () => request<any[]>('/paylater/purchases'),
+  createPurchase: (data: any) => request<any>('/paylater/purchases', { method: 'POST', body: JSON.stringify(data) }),
+  updatePurchase: (id: string, data: any) => request<any>(`/paylater/purchases/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deletePurchase: (id: string) => request<null>(`/paylater/purchases/${id}`, { method: 'DELETE' }),
+};
+
+export const splitBillsApi = {
+  list: () => request<any[]>('/split-bills'),
+  create: (data: any) => request<any>('/split-bills', { method: 'POST', body: JSON.stringify(data) }),
+  update: (id: string, data: any) => request<any>(`/split-bills/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  delete: (id: string) => request<null>(`/split-bills/${id}`, { method: 'DELETE' }),
+};
+
+export const subscriptionsApi = {
+  list: () => request<any[]>('/subscriptions'),
+  create: (data: any) => request<any>('/subscriptions', { method: 'POST', body: JSON.stringify(data) }),
+  update: (id: string, data: any) => request<any>(`/subscriptions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  delete: (id: string) => request<null>(`/subscriptions/${id}`, { method: 'DELETE' }),
+  addMember: (id: string, data: any) => request<any>(`/subscriptions/${id}/members`, { method: 'POST', body: JSON.stringify(data) }),
+  updateMember: (id: string, memberId: string, data: any) => request<any>(`/subscriptions/${id}/members/${memberId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  removeMember: (id: string, memberId: string) => request<null>(`/subscriptions/${id}/members/${memberId}`, { method: 'DELETE' }),
+  periods: (id: string) => request<any[]>(`/subscriptions/${id}/periods`),
+  generatePeriod: (id: string, data: any) => request<any>(`/subscriptions/${id}/generate-period`, { method: 'POST', body: JSON.stringify(data) }),
+  updatePeriod: (id: string, periodId: string, data: any) => request<any>(`/subscriptions/${id}/periods/${periodId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deletePeriod: (id: string, periodId: string) => request<null>(`/subscriptions/${id}/periods/${periodId}`, { method: 'DELETE' }),
+};

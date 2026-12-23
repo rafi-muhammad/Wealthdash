@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import Sidebar from './components/Sidebar';
 import MobileHeader from './components/MobileHeader';
 import Dashboard from './pages/Dashboard';
@@ -12,6 +12,17 @@ import WalletDetail from './pages/WalletDetail';
 import Kategori from './pages/Kategori';
 import Anggaran from './pages/Anggaran';
 import TransactionModal from './components/modals/TransactionModal';
+import { settingsApi } from './services/api';
+import { featuresFromSettings, type FeatureFlags } from './types';
+
+const DEFAULT_FEATURES: FeatureFlags = {
+  debts: true,
+  split_bills: true,
+  paylater: true,
+  subscriptions: true,
+  recurring_templates: true,
+  reminders: true,
+};
 
 function App() {
   const [activeTab, setActiveTab] = useState('Dashboard');
@@ -19,6 +30,14 @@ function App() {
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
   const [transactionEditData, setTransactionEditData] = useState<any>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [features, setFeatures] = useState<FeatureFlags>(DEFAULT_FEATURES);
+  const [transaksiSection, setTransaksiSection] = useState<'riwayat' | 'kewajiban'>('riwayat');
+
+  useEffect(() => {
+    settingsApi.get().then(s => {
+      if (s) setFeatures(featuresFromSettings(s));
+    }).catch(() => {});
+  }, []);
 
   const handleSelectWallet = (id: string) => {
     setSelectedWalletId(id);
@@ -34,18 +53,50 @@ function App() {
     setRefreshTrigger(k => k + 1);
   }, []);
 
+  const handleOpenObligations = () => {
+    setTransaksiSection('kewajiban');
+    setActiveTab('Transaksi');
+  };
+
   return (
     <>
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
       <main className="flex-1 flex flex-col min-w-0 md:ml-[280px] overflow-hidden bg-background">
         <MobileHeader onOpenTransaction={() => handleOpenTransaction()} />
         
-        {activeTab === 'Dashboard' && <Dashboard key={`d-${refreshTrigger}`} onOpenTransaction={() => handleOpenTransaction()} onViewAllTransactions={() => setActiveTab('Transaksi')} />}
+        {activeTab === 'Dashboard' && (
+          <Dashboard
+            key={`d-${refreshTrigger}`}
+            onOpenTransaction={() => handleOpenTransaction()}
+            onViewAllTransactions={() => { setTransaksiSection('riwayat'); setActiveTab('Transaksi'); }}
+            onOpenObligations={handleOpenObligations}
+            features={features}
+          />
+        )}
         {activeTab === 'Analitik' && <Analytics key={`a-${refreshTrigger}`} />}
         {activeTab === 'Investasi' && <Investasi key={`inv-${refreshTrigger}`} />}
-        {activeTab === 'Anggaran' && <Anggaran key={`ag-${refreshTrigger}`} onOpenTransaction={() => handleOpenTransaction()} />}
+        {activeTab === 'Anggaran' && (
+          <Anggaran
+            key={`ag-${refreshTrigger}`}
+            features={features}
+            onOpenTransaction={() => handleOpenTransaction()}
+            onOpenObligations={handleOpenObligations}
+            onDataChanged={handleTransactionSaved}
+          />
+        )}
         {activeTab === 'Tabungan' && <Tabungan key={`tab-${refreshTrigger}`} />}
-        {activeTab === 'Transaksi' && <Transaksi refreshTrigger={refreshTrigger} onOpenTransaction={() => handleOpenTransaction()} onEditTransaction={handleOpenTransaction} onViewCategories={() => setActiveTab('Kategori')} />}
+        {activeTab === 'Transaksi' && (
+          <Transaksi
+            refreshTrigger={refreshTrigger}
+            features={features}
+            section={transaksiSection}
+            onSectionChange={setTransaksiSection}
+            onOpenTransaction={() => handleOpenTransaction()}
+            onEditTransaction={handleOpenTransaction}
+            onViewCategories={() => setActiveTab('Kategori')}
+            onDataChanged={handleTransactionSaved}
+          />
+        )}
         {activeTab === 'Kategori' && <Kategori onBack={() => setActiveTab('Transaksi')} />}
         {activeTab === 'Dompet' && <Dompet key={`dm-${refreshTrigger}`} onSelectWallet={handleSelectWallet} />}
         {activeTab === 'WalletDetail' && selectedWalletId && (
@@ -57,7 +108,9 @@ function App() {
             onEditTransaction={handleOpenTransaction}
           />
         )}
-        {activeTab === 'Settings' && <Settings />}
+        {activeTab === 'Settings' && (
+          <Settings onFeaturesChange={setFeatures} />
+        )}
         {activeTab !== 'Dashboard' && activeTab !== 'Analitik' && activeTab !== 'Investasi' && activeTab !== 'Tabungan' && activeTab !== 'Transaksi' && activeTab !== 'Dompet' && activeTab !== 'WalletDetail' && activeTab !== 'Kategori' && activeTab !== 'Anggaran' && activeTab !== 'Settings' && (
           <div className="flex-1 flex items-center justify-center p-8 text-on-surface-variant">
             <p>Halaman {activeTab} sedang dalam pengembangan.</p>
@@ -70,6 +123,7 @@ function App() {
         onClose={() => setIsTransactionModalOpen(false)} 
         editMode={!!transactionEditData}
         initialData={transactionEditData}
+        features={features}
         onSaved={handleTransactionSaved}
       />
     </>

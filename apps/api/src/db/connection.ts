@@ -127,6 +127,48 @@ export function initializeDatabase(): void {
   } catch (bankMigrationErr) {
     console.error('Migration error for banks/wallets:', bankMigrationErr);
   }
+
+  // Auto-migrate: keuangan terintegrasi (ledger flags, origin tx, split bill payer, budget fields)
+  try {
+    const addColumn = (table: string, column: string, definition: string) => {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+      if (!cols.some(c => c.name === column)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      }
+    };
+
+    addColumn('transactions', 'flow_kind', 'TEXT');
+    addColumn('transactions', 'cash_effect', 'INTEGER NOT NULL DEFAULT 1');
+    addColumn('transactions', 'source_type', 'TEXT');
+    addColumn('transactions', 'source_id', 'TEXT');
+    addColumn('obligations', 'origin_tx_id', 'TEXT');
+    addColumn('split_bills', 'wallet_id', 'TEXT');
+    addColumn('split_bills', 'payer_is_self', 'INTEGER NOT NULL DEFAULT 1');
+    addColumn('split_bills', 'payer_name', 'TEXT');
+    addColumn('split_bills', 'expense_tx_id', 'TEXT');
+    addColumn('paylater_accounts', 'wallet_id', 'TEXT');
+    addColumn('paylater_purchases', 'wallet_id', 'TEXT');
+    addColumn('budgets', 'due_date', 'TEXT');
+    addColumn('budgets', 'wallet_id', 'TEXT');
+    addColumn('budgets', 'note', 'TEXT');
+    addColumn('subscriptions', 'billing_month', 'INTEGER');
+    addColumn('subscriptions', 'charge_weekday', 'INTEGER');
+
+    const featureDefaults: Record<string, string> = {
+      enable_debts: 'true',
+      enable_split_bills: 'true',
+      enable_paylater: 'true',
+      enable_subscriptions: 'true',
+      enable_recurring_templates: 'true',
+      enable_reminders: 'true',
+    };
+    const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+    for (const [key, value] of Object.entries(featureDefaults)) {
+      insertSetting.run(key, value);
+    }
+  } catch (featureMigrationErr) {
+    console.error('Migration error for integrated finance:', featureMigrationErr);
+  }
 }
 
 export default db;

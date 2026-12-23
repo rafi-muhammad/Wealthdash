@@ -36,6 +36,17 @@ router.delete('/reset', (_req, res) => {
     db.prepare('DELETE FROM savings_deposits').run();
     db.prepare('DELETE FROM savings_targets').run();
     db.prepare('DELETE FROM budgets').run();
+    db.prepare('DELETE FROM obligation_payments').run();
+    db.prepare('DELETE FROM obligations').run();
+    db.prepare('DELETE FROM split_bill_participants').run();
+    db.prepare('DELETE FROM split_bills').run();
+    db.prepare('DELETE FROM subscription_period_members').run();
+    db.prepare('DELETE FROM subscription_periods').run();
+    db.prepare('DELETE FROM subscription_members').run();
+    db.prepare('DELETE FROM subscriptions').run();
+    db.prepare('DELETE FROM paylater_installments').run();
+    db.prepare('DELETE FROM paylater_purchases').run();
+    db.prepare('DELETE FROM paylater_accounts').run();
     db.prepare('DELETE FROM transactions').run();
     db.prepare('DELETE FROM categories').run();
     db.prepare('DELETE FROM wallets').run();
@@ -43,6 +54,17 @@ router.delete('/reset', (_req, res) => {
     db.prepare('DELETE FROM settings').run();
     db.prepare("INSERT INTO settings (key, value) VALUES ('expense_limit', '3000000')").run();
     db.prepare("INSERT INTO settings (key, value) VALUES ('savings_target', '250000')").run();
+    const featureDefaults: Record<string, string> = {
+      enable_debts: 'true',
+      enable_split_bills: 'true',
+      enable_paylater: 'true',
+      enable_subscriptions: 'true',
+      enable_recurring_templates: 'true',
+      enable_reminders: 'true',
+    };
+    for (const [key, value] of Object.entries(featureDefaults)) {
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, value);
+    }
   });
 
   resetTx();

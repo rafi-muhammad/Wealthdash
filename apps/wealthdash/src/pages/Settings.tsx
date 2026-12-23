@@ -1,13 +1,58 @@
 import { useState } from 'react';
 import { useApi, formatNumberString, parseNumberString } from '../hooks/useApi';
 import { settingsApi, exportApi, walletsApi } from '../services/api';
+import { FEATURE_SETTING_KEYS, featuresFromSettings, type FeatureFlags } from '../types';
 
-const Settings = () => {
+interface SettingsProps {
+  onFeaturesChange?: (features: FeatureFlags) => void;
+}
+
+const FEATURE_META: { key: keyof FeatureFlags; title: string; description: string; icon: string }[] = [
+  {
+    key: 'debts',
+    title: 'Utang-Piutang Personal',
+    description: 'Catat utang dan piutang personal, termasuk fitur edit, hapus, dan pembayaran sebagian.',
+    icon: 'handshake',
+  },
+  {
+    key: 'split_bills',
+    title: 'Patungan',
+    description: 'Bagi biaya bersama peserta. Porsi pribadi dicatat sebagai pengeluaran, bagian lain menjadi utang atau piutang.',
+    icon: 'groups',
+  },
+  {
+    key: 'paylater',
+    title: 'PayLater & Cicilan',
+    description: 'Kelola penyedia PayLater, pembelian, tenor, bunga, dan jadwal cicilan.',
+    icon: 'credit_score',
+  },
+  {
+    key: 'subscriptions',
+    title: 'Subscription',
+    description: 'Kelola subscription pribadi dan patungan, termasuk daftar anggota tetap dan tagihan per periode.',
+    icon: 'autorenew',
+  },
+  {
+    key: 'recurring_templates',
+    title: 'Template Transaksi Berulang',
+    description: 'Simpan template transaksi berulang untuk tagihan rutin seperti kos, listrik, dan internet.',
+    icon: 'event_repeat',
+  },
+  {
+    key: 'reminders',
+    title: 'Pengingat Kewajiban',
+    description: 'Tampilkan ringkasan tagihan jatuh tempo dan terlambat di Dashboard.',
+    icon: 'notifications_active',
+  },
+];
+
+const Settings = ({ onFeaturesChange }: SettingsProps) => {
   const { data: settings, refetch } = useApi(() => settingsApi.get(), []);
   const { data: walletsData } = useApi(() => walletsApi.list(), []);
   const [expenseLimit, setExpenseLimit] = useState('');
   const [savingsTarget, setSavingsTarget] = useState('');
   const [defaultWallet, setDefaultWallet] = useState('');
+  const [features, setFeatures] = useState<FeatureFlags>(featuresFromSettings(null));
   const [initialized, setInitialized] = useState(false);
 
   // Sync API data to local state once loaded
@@ -15,8 +60,22 @@ const Settings = () => {
     setExpenseLimit(formatNumberString(settings.expense_limit) || '3.000.000');
     setSavingsTarget(formatNumberString(settings.savings_target) || '250.000');
     setDefaultWallet(settings.default_wallet || '');
+    setFeatures(featuresFromSettings(settings));
     setInitialized(true);
   }
+
+  const handleToggleFeature = async (key: keyof FeatureFlags) => {
+    const next = { ...features, [key]: !features[key] };
+    setFeatures(next);
+    try {
+      await settingsApi.update(FEATURE_SETTING_KEYS[key], String(next[key]));
+      onFeaturesChange?.(next);
+      refetch();
+    } catch (err: any) {
+      setFeatures(features);
+      alert(err.message);
+    }
+  };
 
   const handleSaveExpenseLimit = async () => {
     try {
@@ -68,7 +127,7 @@ const Settings = () => {
           <div>
             <h1 className="font-display-lg text-display-lg hidden md:block">Pengaturan</h1>
             <h1 className="font-display-lg-mobile text-display-lg-mobile md:hidden">Pengaturan</h1>
-            <p className="font-body-md text-body-md text-on-surface-variant mt-2">Kelola batas, target, kategori, dan data aplikasi Anda.</p>
+            <p className="font-body-md text-body-md text-on-surface-variant mt-2">Kelola batas, target, aktivasi fitur, dan data aplikasi Anda.</p>
           </div>
         </div>
 
@@ -164,6 +223,50 @@ const Settings = () => {
                 Dompet ini akan otomatis dipilih saat mencentang tagihan di halaman Anggaran
               </p>
             </div>
+          </div>
+        </section>
+
+        {/* Aktivasi Fitur */}
+        <section className="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/30">
+          <h2 className="font-headline-md text-headline-md text-on-surface mb-2 flex items-center gap-2">
+            <span className="material-symbols-outlined text-secondary">toggle_on</span>
+            Aktivasi Fitur
+          </h2>
+          <p className="font-body-sm text-body-sm text-on-surface-variant mb-6">
+            Setiap fitur dapat diaktifkan atau dinonaktifkan secara terpisah. Data yang tersimpan tidak dihapus dan kewajiban yang belum lunas tetap dapat diselesaikan.
+          </p>
+
+          <div className="flex flex-col divide-y divide-outline-variant/30">
+            {FEATURE_META.map(item => {
+              const enabled = features[item.key];
+              return (
+                <div key={item.key} className="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
+                  <div className="flex items-start gap-3">
+                    <span className="material-symbols-outlined text-on-surface-variant mt-0.5">{item.icon}</span>
+                    <div>
+                      <h3 className="font-title-md text-[15px] font-semibold text-on-surface">{item.title}</h3>
+                      <p className="font-body-sm text-[13px] text-on-surface-variant mt-0.5 max-w-xl">{item.description}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    aria-label={`Aktivasi ${item.title}`}
+                    onClick={() => handleToggleFeature(item.key)}
+                    className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      enabled ? 'bg-secondary' : 'bg-surface-variant'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                        enabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </section>
 

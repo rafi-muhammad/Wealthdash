@@ -65,6 +65,10 @@ export interface Transaction {
   category_id: string | null;
   wallet_id: string;
   to_wallet_id: string | null;
+  flow_kind?: string | null;
+  cash_effect?: number;
+  source_type?: string | null;
+  source_id?: string | null;
   note: string | null;
   created_at: string;
   // Joined fields
@@ -158,6 +162,9 @@ export interface Budget {
   estimate: number;
   is_done: number;
   details: string | null; // JSON string
+  due_date?: string | null;
+  wallet_id?: string | null;
+  note?: string | null;
   period: string;
   created_at: string;
 }
@@ -236,6 +243,36 @@ export interface AppSettings {
   expense_limit: string;
   savings_target: string;
   [key: string]: string;
+}
+
+// ── Feature Activation ──────────────────────────────────────
+export interface FeatureFlags {
+  debts: boolean;
+  split_bills: boolean;
+  paylater: boolean;
+  subscriptions: boolean;
+  recurring_templates: boolean;
+  reminders: boolean;
+}
+
+export const FEATURE_SETTING_KEYS: Record<keyof FeatureFlags, string> = {
+  debts: 'enable_debts',
+  split_bills: 'enable_split_bills',
+  paylater: 'enable_paylater',
+  subscriptions: 'enable_subscriptions',
+  recurring_templates: 'enable_recurring_templates',
+  reminders: 'enable_reminders',
+};
+
+export function featuresFromSettings(settings: Record<string, string> | null | undefined): FeatureFlags {
+  return {
+    debts: settings?.enable_debts !== 'false',
+    split_bills: settings?.enable_split_bills !== 'false',
+    paylater: settings?.enable_paylater !== 'false',
+    subscriptions: settings?.enable_subscriptions !== 'false',
+    recurring_templates: settings?.enable_recurring_templates !== 'false',
+    reminders: settings?.enable_reminders !== 'false',
+  };
 }
 
 // ── API Response Wrapper ────────────────────────────────────

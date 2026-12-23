@@ -1,20 +1,34 @@
 import { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { transactionsApi } from '../services/api';
-import type { TransactionFilters } from '../types';
+import type { TransactionFilters, FeatureFlags } from '../types';
 import TransactionFilterBar from '../components/TransactionFilterBar';
 import TransactionCharts from '../components/TransactionCharts';
 import TransactionFullTable from '../components/TransactionFullTable';
 import TransactionEmptyState from '../components/TransactionEmptyState';
+import ObligationManager from '../components/ObligationManager';
 
 interface TransaksiProps {
   onOpenTransaction: () => void;
   onEditTransaction: (tx: any) => void;
   onViewCategories: () => void;
   refreshTrigger?: number;
+  features: FeatureFlags;
+  section: 'riwayat' | 'kewajiban';
+  onSectionChange: (section: 'riwayat' | 'kewajiban') => void;
+  onDataChanged?: () => void;
 }
 
-const Transaksi = ({ onOpenTransaction, onEditTransaction, onViewCategories, refreshTrigger }: TransaksiProps) => {
+const Transaksi = ({
+  onOpenTransaction,
+  onEditTransaction,
+  onViewCategories,
+  refreshTrigger,
+  features,
+  section,
+  onSectionChange,
+  onDataChanged,
+}: TransaksiProps) => {
   const [filters, setFilters] = useState<TransactionFilters>({ page: 1, limit: 20 });
 
   const { data: txData, refetch } = useApi(
@@ -30,10 +44,11 @@ const Transaksi = ({ onOpenTransaction, onEditTransaction, onViewCategories, ref
   }, [refreshTrigger]);
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Hapus transaksi ini?')) return;
+    if (!confirm('Hapus transaksi ini? Saldo dompet akan dihitung ulang.')) return;
     try {
       await transactionsApi.delete(id);
       refetch();
+      onDataChanged?.();
     } catch (err: any) {
       alert(err.message);
     }
@@ -47,12 +62,17 @@ const Transaksi = ({ onOpenTransaction, onEditTransaction, onViewCategories, ref
     setFilters(prev => ({ ...prev, page }));
   };
 
+  const hasObligationFeatures = features.debts || features.split_bills || features.paylater;
+
   return (
     <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop mb-20 md:mb-0 max-w-container-max-width mx-auto w-full flex flex-col gap-5">
       {/* Header */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h2 className="font-display-lg-mobile md:font-display-lg text-display-lg-mobile md:text-display-lg text-on-surface">Riwayat Transaksi</h2>
+          <h2 className="font-display-lg-mobile md:font-display-lg text-display-lg-mobile md:text-display-lg text-on-surface">Transaksi</h2>
+          <p className="font-body-md text-body-md text-on-surface-variant mt-1">
+            Pusat pencatatan seluruh aktivitas keuangan Anda.
+          </p>
         </div>
         <button 
           onClick={onOpenTransaction}
@@ -63,29 +83,63 @@ const Transaksi = ({ onOpenTransaction, onEditTransaction, onViewCategories, ref
         </button>
       </header>
 
-      {/* Summary Charts */}
-      <TransactionCharts onViewCategories={onViewCategories} filters={filters} />
+      {/* Section Tabs */}
+      {hasObligationFeatures && (
+        <div className="flex gap-2 border-b border-outline-variant/40 pb-2">
+          <button
+            onClick={() => onSectionChange('riwayat')}
+            className={`px-4 py-2 rounded-lg font-label-caps text-label-caps flex items-center gap-2 transition-colors ${
+              section === 'riwayat'
+                ? 'bg-secondary text-on-secondary shadow-sm'
+                : 'text-on-surface-variant hover:bg-surface-container'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]">receipt_long</span>
+            Riwayat Transaksi
+          </button>
+          <button
+            onClick={() => onSectionChange('kewajiban')}
+            className={`px-4 py-2 rounded-lg font-label-caps text-label-caps flex items-center gap-2 transition-colors ${
+              section === 'kewajiban'
+                ? 'bg-secondary text-on-secondary shadow-sm'
+                : 'text-on-surface-variant hover:bg-surface-container'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]">handshake</span>
+            Utang, Piutang & Tagihan
+          </button>
+        </div>
+      )}
 
-      {/* Filter Bar */}
-      <TransactionFilterBar 
-        filters={filters}
-        onFilterChange={handleFilterChange}
-      />
+      {section === 'kewajiban' && hasObligationFeatures ? (
+        <ObligationManager features={features} onDataChanged={onDataChanged} />
+      ) : (
+        <>
+          {/* Summary Charts */}
+          <TransactionCharts onViewCategories={onViewCategories} filters={filters} />
 
-      {/* Content */}
-      <div className="flex-1">
-        {txData && txData.transactions.length > 0 ? (
-          <TransactionFullTable 
-            transactions={txData.transactions}
-            pagination={txData.pagination}
-            onEdit={onEditTransaction} 
-            onDelete={handleDelete}
-            onPageChange={handlePageChange}
+          {/* Filter Bar */}
+          <TransactionFilterBar 
+            filters={filters}
+            onFilterChange={handleFilterChange}
           />
-        ) : (
-          <TransactionEmptyState />
-        )}
-      </div>
+
+          {/* Content */}
+          <div className="flex-1">
+            {txData && txData.transactions.length > 0 ? (
+              <TransactionFullTable 
+                transactions={txData.transactions}
+                pagination={txData.pagination}
+                onEdit={onEditTransaction} 
+                onDelete={handleDelete}
+                onPageChange={handlePageChange}
+              />
+            ) : (
+              <TransactionEmptyState />
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 };

@@ -8,9 +8,16 @@
  * PENTING: Test ini menggunakan database PRODUKSI yang sama.
  * Setiap test suite HARUS membersihkan datanya sendiri di afterEach/afterAll.
  */
-import app from '../index.js';
+import http from 'http';
+import expressApp from '../index.js';
 import db from '../db/connection.js';
 
+// Ikat server ke port ephemeral sebelum test berjalan. Ini menghindari race
+// pada supertest di Windows saat server belum selesai bind ketika request dibuat.
+const server = http.createServer(expressApp);
+await new Promise<void>((resolve) => server.listen(0, resolve));
+
+const app = server as unknown as typeof expressApp;
 export { app, db };
 
 /**

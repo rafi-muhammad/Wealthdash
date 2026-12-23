@@ -1,0 +1,1233 @@
+import { useState, useMemo } from 'react';
+import { useApi, formatRp, formatNumberString, parseNumberString } from '../hooks/useApi';
+import { obligationsApi, paylaterApi, splitBillsApi, walletsApi } from '../services/api';
+import type { FeatureFlags } from '../types';
+import ModalOverlay from './modals/ModalOverlay';
+
+type SubTab = 'utang' | 'piutang' | 'patungan' | 'paylater' | 'riwayat';
+
+interface ObligationManagerProps {
+  features: FeatureFlags;
+  onDataChanged?: () => void;
+  focusDirection?: 'debt' | 'receivable';
+}
+
+const sourceLabelMap: Record<string, string> = {
+  personal: 'Personal',
+  split_bill: 'Patungan',
+  paylater: 'PayLater',
+  subscription: 'Subscription',
+};
+
+const statusBadge = (status: string, dueDate?: string | null) => {
+  const today = new Date().toISOString().split('T')[0];
+  if (status === 'paid') {
+    return <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-primary-fixed text-on-primary-fixed">Lunas</span>;
+  }
+  if (dueDate && dueDate < today) {
+    return <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-error-container text-on-error-container">Terlambat</span>;
+  }
+  if (dueDate && dueDate === today) {
+    return <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-tertiary-fixed text-on-tertiary-fixed">Jatuh Tempo</span>;
+  }
+  if (status === 'partial') {
+    return <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-secondary-fixed text-on-secondary-fixed">Dibayar Sebagian</span>;
+  }
+  return <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface-variant text-on-surface-variant">Belum Dibayar</span>;
+};
+
+const inputClass = 'w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 text-sm';
+const primaryBtn = 'px-4 py-2.5 rounded-lg bg-secondary text-on-secondary hover:opacity-90 font-label-caps text-label-caps';
+const secondaryBtn = 'px-4 py-2.5 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-label-caps text-label-caps text-on-surface';
+
+const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }: ObligationManagerProps) => {
+  const availableTabs = useMemo(() => {
+    const tabs: { id: SubTab; label: string; icon: string }[] = [];
+    if (features.debts) {
+      tabs.push({ id: 'utang', label: 'Utang', icon: 'arrow_upward' });
+      tabs.push({ id: 'piutang', label: 'Piutang', icon: 'arrow_downward' });
+    }
+    if (features.split_bills) tabs.push({ id: 'patungan', label: 'Patungan', icon: 'groups' });
+    if (features.paylater) tabs.push({ id: 'paylater', label: 'PayLater & Cicilan', icon: 'credit_score' });
+    tabs.push({ id: 'riwayat', label: 'Riwayat Pembayaran', icon: 'history' });
+    return tabs;
+  }, [features]);
+
+  const initialTab: SubTab = focusDirection === 'receivable' && features.debts ? 'piutang' : (availableTabs[0]?.id || 'riwayat');
+  const [activeSubTab, setActiveSubTab] = useState<SubTab>(initialTab);
+
+  const { data: debtsData, refetch: refetchDebts } = useApi(() => obligationsApi.list({ direction: 'debt' }), []);
+  const { data: receivablesData, refetch: refetchReceivables } = useApi(() => obligationsApi.list({ direction: 'receivable' }), []);
+  const { data: paymentsData, refetch: refetchPayments } = useApi(() => obligationsApi.payments(), []);
+  const { data: paylaterAccountsData, refetch: refetchPaylaterAccounts } = useApi(() => paylaterApi.accounts(), []);
+  const { data: paylaterInstallmentsData, refetch: refetchInstallments } = useApi(() => paylaterApi.installments(), []);
+  const { data: paylaterPurchasesData, refetch: refetchPurchases } = useApi(() => paylaterApi.purchases(), []);
+  const { data: splitBillsData, refetch: refetchSplitBills } = useApi(() => splitBillsApi.list(), []);
+  const { data: walletsData } = useApi(() => walletsApi.list(), []);
+
+  const debts = debtsData || [];
+  const receivables = receivablesData || [];
+  const payments = paymentsData || [];
+  const paylaterAccounts = paylaterAccountsData || [];
+  const paylaterInstallments = paylaterInstallmentsData || [];
+  const paylaterPurchases = paylaterPurchasesData || [];
+  const splitBills = splitBillsData || [];
+  const wallets = walletsData?.wallets || [];
+
+  const refetchAll = () => {
+    refetchDebts();
+    refetchReceivables();
+    refetchPayments();
+    refetchPaylaterAccounts();
+    refetchInstallments();
+    refetchPurchases();
+    refetchSplitBills();
+    onDataChanged?.();
+  };
+
+  // ── Category filter ───────────────────────────────────────
+  const [statusFilter, setStatusFilter] = useState('');
+  const filterByStatus = (list: any[]) => {
+    if (!statusFilter) return list;
+    const today = new Date().toISOString().split('T')[0];
+    if (statusFilter === 'overdue') return list.filter(o => o.status !== 'paid' && o.due_date && o.due_date < today);
+    return list.filter(o => o.status === statusFilter);
+  };
+
+  // ── Selection / batch pay ─────────────────────────────────
+  const [selectedDebtIds, setSelectedDebtIds] = useState<string[]>([]);
+  const [batchWalletId, setBatchWalletId] = useState('');
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+
+  const selectedDebts = useMemo(
+    () => debts.filter((d: any) => selectedDebtIds.includes(d.id) && d.status !== 'paid'),
+    [debts, selectedDebtIds]
+  );
+  const selectedDebtsTotal = useMemo(
+    () => selectedDebts.reduce((s: number, d: any) => s + (d.total_amount - d.paid_amount), 0),
+    [selectedDebts]
+  );
+  const batchGroups = useMemo(() => {
+    const map = new Map<string, { counterparty: string; total: number; items: any[] }>();
+    for (const d of selectedDebts) {
+      const key = String(d.counterparty || '');
+      const g = map.get(key) || { counterparty: key, total: 0, items: [] as any[] };
+      g.total += d.total_amount - d.paid_amount;
+      g.items.push(d);
+      map.set(key, g);
+    }
+    return Array.from(map.values());
+  }, [selectedDebts]);
+
+  // ── Single pay modal ──────────────────────────────────────
+  const [payTarget, setPayTarget] = useState<any>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payFee, setPayFee] = useState('');
+  const [payWalletId, setPayWalletId] = useState('');
+  const [payNote, setPayNote] = useState('');
+  const [payDate, setPayDate] = useState(new Date().toISOString().split('T')[0]);
+
+  const openPay = (target: any) => {
+    setPayTarget(target);
+    setPayAmount(String(target.total_amount - target.paid_amount));
+    setPayFee('');
+    setPayWalletId(wallets[0]?.id || '');
+    setPayNote('');
+    setPayDate(new Date().toISOString().split('T')[0]);
+  };
+
+  const handleSinglePay = async () => {
+    if (!payTarget) return;
+    const amt = parseNumberString(payAmount);
+    if (!amt || amt <= 0) {
+      alert('Nominal tidak valid');
+      return;
+    }
+    try {
+      await obligationsApi.pay(payTarget.id, {
+        amount: amt,
+        fee: parseNumberString(payFee) || 0,
+        wallet_id: payWalletId || null,
+        date: payDate,
+        note: payNote.trim() || undefined,
+      });
+      setPayTarget(null);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleBatchPay = async () => {
+    if (selectedDebts.length === 0) return;
+    try {
+      await obligationsApi.batchPay({
+        items: selectedDebts.map((d: any) => ({
+          obligation_id: d.id,
+          amount: d.total_amount - d.paid_amount,
+        })),
+        wallet_id: batchWalletId || null,
+      });
+      setSelectedDebtIds([]);
+      setIsBatchModalOpen(false);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  // ── Obligation create/edit modal ──────────────────────────
+  const [obModalDir, setObModalDir] = useState<'debt' | 'receivable' | null>(null);
+  const [obEditId, setObEditId] = useState<string | null>(null);
+  const [obCounterparty, setObCounterparty] = useState('');
+  const [obTitle, setObTitle] = useState('');
+  const [obAmount, setObAmount] = useState('');
+  const [obDate, setObDate] = useState(new Date().toISOString().split('T')[0]);
+  const [obDueDate, setObDueDate] = useState('');
+  const [obWalletId, setObWalletId] = useState('');
+  const [obDescription, setObDescription] = useState('');
+  const [obNote, setObNote] = useState('');
+
+  const openObligationModal = (direction: 'debt' | 'receivable', existing?: any) => {
+    setObModalDir(direction);
+    setObEditId(existing?.id || null);
+    setObCounterparty(existing?.counterparty || '');
+    setObTitle(existing?.title || '');
+    setObAmount(existing ? String(existing.total_amount) : '');
+    setObDate(existing?.date || new Date().toISOString().split('T')[0]);
+    setObDueDate(existing?.due_date || '');
+    setObWalletId(existing?.wallet_id || '');
+    setObDescription(existing?.description || '');
+    setObNote(existing?.note || '');
+  };
+
+  const handleSaveObligation = async () => {
+    if (!obModalDir || !obCounterparty.trim() || !obTitle.trim() || !obAmount) {
+      alert('Lengkapi pihak, judul, dan nominal.');
+      return;
+    }
+    const payload = {
+      direction: obModalDir,
+      counterparty: obCounterparty.trim(),
+      title: obTitle.trim(),
+      description: obDescription.trim() || null,
+      note: obNote.trim() || null,
+      total_amount: parseNumberString(obAmount),
+      date: obDate,
+      due_date: obDueDate || null,
+      wallet_id: obWalletId || null,
+    };
+    try {
+      if (obEditId) {
+        await obligationsApi.update(obEditId, payload);
+      } else {
+        await obligationsApi.create(payload);
+      }
+      setObModalDir(null);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  // ── Detail modal ──────────────────────────────────────────
+  const [detailData, setDetailData] = useState<any>(null);
+  const openDetail = async (id: string) => {
+    try {
+      const data = await obligationsApi.get(id);
+      setDetailData(data);
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteObligation = async (ob: any) => {
+    const hasPayments = ob.payment_count > 0 || ob.paid_amount > 0;
+    const message = hasPayments
+      ? `Hapus "${ob.title}"? Riwayat pembayaran dan transaksi terkait akan dibalik dan saldo dompet dihitung ulang.`
+      : `Hapus "${ob.title}"?`;
+    if (!confirm(message)) return;
+    try {
+      await obligationsApi.delete(ob.id);
+      setDetailData(null);
+      setSelectedDebtIds(prev => prev.filter(id => id !== ob.id));
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  // ── PayLater accounts ─────────────────────────────────────
+  const [isPlAccOpen, setIsPlAccOpen] = useState(false);
+  const [plAccEditId, setPlAccEditId] = useState<string | null>(null);
+  const [plProvider, setPlProvider] = useState('');
+  const [plAccName, setPlAccName] = useState('');
+  const [plLimit, setPlLimit] = useState('');
+  const [plDueDay, setPlDueDay] = useState('15');
+  const [plAccWalletId, setPlAccWalletId] = useState('');
+
+  const openPlAccountModal = (acc?: any) => {
+    setPlAccEditId(acc?.id || null);
+    setPlProvider(acc?.provider || '');
+    setPlAccName(acc?.account_name || '');
+    setPlLimit(acc?.credit_limit ? String(acc.credit_limit) : '');
+    setPlDueDay(String(acc?.due_day || 15));
+    setPlAccWalletId(acc?.wallet_id || '');
+    setIsPlAccOpen(true);
+  };
+
+  const handleSavePaylaterAccount = async () => {
+    if (!plProvider.trim() || !plAccName.trim()) {
+      alert('Penyedia dan nama akun wajib diisi.');
+      return;
+    }
+    const payload = {
+      provider: plProvider.trim(),
+      account_name: plAccName.trim(),
+      credit_limit: plLimit ? parseNumberString(plLimit) : null,
+      due_day: parseInt(plDueDay, 10) || 15,
+      wallet_id: plAccWalletId || null,
+    };
+    try {
+      if (plAccEditId) await paylaterApi.updateAccount(plAccEditId, payload);
+      else await paylaterApi.createAccount(payload);
+      setIsPlAccOpen(false);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeletePaylaterAccount = async (acc: any) => {
+    if (!confirm(`Hapus akun PayLater "${acc.provider} - ${acc.account_name}"? Semua pembelian dan jadwal cicilannya akan dibatalkan dan pencatatan terkait dibalik.`)) return;
+    try {
+      await paylaterApi.deleteAccount(acc.id);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  // ── PayLater purchases ────────────────────────────────────
+  const [isPlPurchaseOpen, setIsPlPurchaseOpen] = useState(false);
+  const [plPurchaseEditId, setPlPurchaseEditId] = useState<string | null>(null);
+  const [plPurchaseAccId, setPlPurchaseAccId] = useState('');
+  const [plPurchaseTitle, setPlPurchaseTitle] = useState('');
+  const [plPrincipal, setPlPrincipal] = useState('');
+  const [plInterest, setPlInterest] = useState('');
+  const [plTenor, setPlTenor] = useState('3');
+  const [plDate, setPlDate] = useState(new Date().toISOString().split('T')[0]);
+  const [plWalletId, setPlWalletId] = useState('');
+  const [plNote, setPlNote] = useState('');
+
+  const openPurchaseModal = (purchase?: any) => {
+    setPlPurchaseEditId(purchase?.id || null);
+    setPlPurchaseAccId(purchase?.account_id || paylaterAccounts[0]?.id || '');
+    setPlPurchaseTitle(purchase?.title || '');
+    setPlPrincipal(purchase ? String(purchase.principal_amount) : '');
+    setPlInterest(purchase ? String(purchase.interest_amount) : '');
+    setPlTenor(String(purchase?.tenor || 3));
+    setPlDate(purchase?.date || new Date().toISOString().split('T')[0]);
+    setPlWalletId(purchase?.wallet_id || '');
+    setPlNote(purchase?.note || '');
+    setIsPlPurchaseOpen(true);
+  };
+
+  const handleSavePurchase = async () => {
+    if (!plPurchaseAccId || !plPurchaseTitle.trim() || !plPrincipal) {
+      alert('Lengkapi akun PayLater, nama transaksi, dan nominal.');
+      return;
+    }
+    const payload = {
+      account_id: plPurchaseAccId,
+      title: plPurchaseTitle.trim(),
+      principal_amount: parseNumberString(plPrincipal),
+      interest_amount: plInterest ? parseNumberString(plInterest) : 0,
+      tenor: parseInt(plTenor, 10) || 1,
+      date: plDate,
+      wallet_id: plWalletId || null,
+      note: plNote.trim() || null,
+    };
+    try {
+      if (plPurchaseEditId) await paylaterApi.updatePurchase(plPurchaseEditId, payload);
+      else await paylaterApi.createPurchase(payload);
+      setIsPlPurchaseOpen(false);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeletePurchase = async (p: any) => {
+    if (!confirm(`Hapus pembelian PayLater "${p.title}"? Jadwal cicilan dan transaksi terkait akan dibalik.`)) return;
+    try {
+      await paylaterApi.deletePurchase(p.id);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  // ── Split bills ───────────────────────────────────────────
+  const [isSplitOpen, setIsSplitOpen] = useState(false);
+  const [sbEditId, setSbEditId] = useState<string | null>(null);
+  const [sbTitle, setSbTitle] = useState('');
+  const [sbCategory, setSbCategory] = useState('');
+  const [sbTotal, setSbTotal] = useState('');
+  const [sbDate, setSbDate] = useState(new Date().toISOString().split('T')[0]);
+  const [sbMethod, setSbMethod] = useState<'equal' | 'custom' | 'percentage'>('equal');
+  const [sbWalletId, setSbWalletId] = useState('');
+  const [sbPayer, setSbPayer] = useState('self');
+  const [sbNote, setSbNote] = useState('');
+  const [sbParticipants, setSbParticipants] = useState<{ name: string; share_amount: string }[]>([
+    { name: 'Teman 1', share_amount: '' },
+  ]);
+
+  const openSplitModal = (bill?: any) => {
+    setSbEditId(bill?.id || null);
+    setSbTitle(bill?.title || '');
+    setSbCategory(bill?.category || '');
+    setSbTotal(bill ? String(bill.total_amount) : '');
+    setSbDate(bill?.date || new Date().toISOString().split('T')[0]);
+    setSbMethod(bill?.split_method || 'equal');
+    setSbWalletId(bill?.wallet_id || wallets[0]?.id || '');
+    setSbPayer(bill ? (bill.payer_is_self ? 'self' : (bill.payer_name || 'other')) : 'self');
+    setSbNote(bill?.note || '');
+    if (bill?.participants) {
+      const others = bill.participants.filter((p: any) => !p.is_self);
+      setSbParticipants(others.map((p: any) => ({
+        name: p.name,
+        share_amount: bill.split_method === 'equal' ? '' : String(p.share_amount),
+      })));
+    } else {
+      setSbParticipants([{ name: 'Teman 1', share_amount: '' }]);
+    }
+    setIsSplitOpen(true);
+  };
+
+  const handleSaveSplitBill = async () => {
+    const total = parseNumberString(sbTotal);
+    if (!sbTitle.trim() || !total || sbParticipants.length < 1) {
+      alert('Lengkapi judul, total biaya, dan minimal satu peserta lain.');
+      return;
+    }
+    const payerName = sbPayer === 'self' ? 'Saya' : sbPayer;
+    const participants = [
+      { name: 'Saya', is_self: true, share_amount: sbMethod === 'percentage' ? undefined : sbMethod === 'custom' ? undefined : 0, paid_amount: 0, is_payer: sbPayer === 'self' },
+      ...sbParticipants.map(p => ({
+        name: p.name.trim() || 'Peserta',
+        is_self: false,
+        share_amount: sbMethod === 'equal' ? 0 : (sbMethod === 'percentage' ? parseFloat(p.share_amount) || 0 : parseNumberString(p.share_amount)),
+        paid_amount: 0,
+        is_payer: p.name.trim() === payerName,
+      })),
+    ];
+
+    // Untuk metode custom, porsi "Saya" = total - jumlah porsi peserta lain
+    if (sbMethod === 'custom') {
+      const othersSum = participants.slice(1).reduce((s, p) => s + (Number(p.share_amount) || 0), 0);
+      participants[0].share_amount = Math.max(0, total - othersSum) as any;
+    }
+
+    const payload = {
+      title: sbTitle.trim(),
+      category: sbCategory.trim() || null,
+      total_amount: total,
+      date: sbDate,
+      split_method: sbMethod,
+      note: sbNote.trim() || null,
+      wallet_id: sbWalletId || null,
+      participants,
+    };
+
+    try {
+      if (sbEditId) await splitBillsApi.update(sbEditId, payload);
+      else await splitBillsApi.create(payload);
+      setIsSplitOpen(false);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteSplitBill = async (bill: any) => {
+    if (!confirm(`Hapus patungan "${bill.title}"? Transaksi porsi pribadi dan kewajiban terkait akan dibalik.`)) return;
+    try {
+      await splitBillsApi.delete(bill.id);
+      refetchAll();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  if (availableTabs.length === 0 || (availableTabs.length === 1 && availableTabs[0].id === 'riwayat')) {
+    return (
+      <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-8 text-center text-sm text-on-surface-variant">
+        Semua fitur kewajiban sedang dinonaktifkan. Aktifkan melalui halaman Pengaturan.
+      </div>
+    );
+  }
+
+  const statusFilterControl = (
+    <select
+      value={statusFilter}
+      onChange={e => setStatusFilter(e.target.value)}
+      className="bg-surface-container-lowest border border-outline-variant rounded-lg py-2 px-3 text-sm"
+    >
+      <option value="">Semua Status</option>
+      <option value="unpaid">Belum Dibayar</option>
+      <option value="partial">Dibayar Sebagian</option>
+      <option value="paid">Lunas</option>
+      <option value="overdue">Terlambat</option>
+    </select>
+  );
+
+  const renderObligationList = (list: any[], direction: 'debt' | 'receivable') => {
+    const filtered = filterByStatus(list);
+    const isDebt = direction === 'debt';
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            {statusFilterControl}
+            {isDebt && (
+              <button
+                onClick={() => openObligationModal('debt')}
+                className={primaryBtn}
+              >
+                + Catat Utang
+              </button>
+            )}
+            {!isDebt && (
+              <button
+                onClick={() => openObligationModal('receivable')}
+                className={primaryBtn}
+              >
+                + Catat Piutang
+              </button>
+            )}
+          </div>
+          {isDebt && selectedDebts.length > 0 && (
+            <div className="flex items-center gap-3 bg-secondary-fixed/60 border border-secondary/30 rounded-xl px-4 py-2">
+              <span className="text-xs text-on-secondary-fixed">
+                {selectedDebts.length} dipilih • <strong>{formatRp(selectedDebtsTotal)}</strong>
+              </span>
+              <button
+                onClick={() => {
+                  setBatchWalletId(wallets[0]?.id || '');
+                  setIsBatchModalOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-caps text-[11px]"
+              >
+                Bayar Terpilih
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl overflow-hidden shadow-sm">
+          {filtered.length === 0 ? (
+            <p className="p-8 text-center text-sm text-on-surface-variant">
+              {isDebt ? 'Tidak ada catatan utang.' : 'Tidak ada catatan piutang.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-outline-variant/40">
+              {filtered.map((d: any) => {
+                const remaining = d.total_amount - d.paid_amount;
+                const checked = selectedDebtIds.includes(d.id);
+                return (
+                  <div key={d.id} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-surface-container-low/40">
+                    <div className="flex items-start gap-3">
+                      {isDebt && d.status !== 'paid' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedDebtIds(prev =>
+                              checked ? prev.filter(id => id !== d.id) : [...prev, d.id]
+                            )
+                          }
+                          className="mt-0.5 text-secondary"
+                        >
+                          <span className="material-symbols-outlined">
+                            {checked ? 'check_box' : 'check_box_outline_blank'}
+                          </span>
+                        </button>
+                      )}
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button onClick={() => openDetail(d.id)} className="font-medium text-on-surface hover:text-secondary">{d.title}</button>
+                          <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] text-on-surface-variant">
+                            {sourceLabelMap[d.source_type] || d.source_type}
+                          </span>
+                          {statusBadge(d.status, d.due_date)}
+                        </div>
+                        <p className="text-xs text-on-surface-variant mt-0.5">
+                          {isDebt ? 'Kreditur' : 'Debitur'}: <strong>{d.counterparty}</strong> • Tanggal: {d.date} {d.due_date ? `• Tempo: ${d.due_date}` : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between lg:justify-end gap-3 flex-wrap">
+                      <div className="text-right">
+                        <p className={`font-semibold ${isDebt ? 'text-error' : 'text-secondary'}`}>{formatRp(remaining)}</p>
+                        {d.paid_amount > 0 && (
+                          <p className="text-[11px] text-on-surface-variant">
+                            {isDebt ? 'Terbayar' : 'Diterima'} {formatRp(d.paid_amount)} / {formatRp(d.total_amount)}
+                          </p>
+                        )}
+                      </div>
+                      {d.status !== 'paid' && (
+                        <button onClick={() => openPay(d)} className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-caps text-[11px]">
+                          {isDebt ? 'Bayar' : 'Terima'}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => openObligationModal(direction, d)}
+                        className="p-1.5 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded"
+                        title="Edit"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteObligation(d)}
+                        className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded"
+                        title="Hapus"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Sub-navigation */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {availableTabs.map(t => (
+          <button
+            key={t.id}
+            onClick={() => setActiveSubTab(t.id)}
+            className={`px-4 py-2.5 rounded-xl font-label-caps text-label-caps flex items-center gap-2 whitespace-nowrap transition-colors ${
+              activeSubTab === t.id
+                ? 'bg-secondary-fixed text-on-secondary-fixed border border-secondary/30'
+                : 'bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:bg-surface-container-low'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]">{t.icon}</span>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {activeSubTab === 'utang' && features.debts && renderObligationList(debts, 'debt')}
+      {activeSubTab === 'piutang' && features.debts && renderObligationList(receivables, 'receivable')}
+
+      {activeSubTab === 'patungan' && features.split_bills && (
+        <div className="flex flex-col gap-4">
+          <div className="flex justify-end">
+            <button onClick={() => openSplitModal()} className={primaryBtn}>+ Buat Patungan</button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {splitBills.length === 0 ? (
+              <p className="text-sm text-on-surface-variant">Belum ada catatan patungan.</p>
+            ) : (
+              splitBills.map((sb: any) => (
+                <div key={sb.id} className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
+                  <div className="flex justify-between items-start mb-3">
+                    <div>
+                      <h4 className="font-title-md text-base font-bold text-on-surface">{sb.title}</h4>
+                      <p className="text-xs text-on-surface-variant">
+                        {sb.category || 'Patungan'} • {sb.date} • Dibayar: {sb.payer_is_self ? 'Saya' : (sb.payer_name || 'Pihak lain')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="font-display-md text-base font-bold text-on-surface mr-1">{formatRp(sb.total_amount)}</span>
+                      <button onClick={() => openSplitModal(sb)} className="p-1.5 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded" title="Edit">
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                      </button>
+                      <button onClick={() => handleDeleteSplitBill(sb)} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded" title="Hapus">
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-1.5 border-t border-outline-variant/40 pt-3">
+                    {(sb.participants || []).map((p: any) => (
+                      <div key={p.id} className="flex justify-between items-center text-xs">
+                        <span className="text-on-surface font-medium">
+                          {p.name} {p.is_self ? '(Saya)' : ''}
+                          {p.obligation_id && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-surface-container text-[10px] text-on-surface-variant">
+                              {p.ob_direction === 'debt' ? 'Utang' : 'Piutang'}: {p.ob_status || 'unpaid'}
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-on-surface-variant">
+                          Porsi: {formatRp(p.share_amount)} {sb.payment_count > 0 ? '' : '• Bayar: ' + formatRp(p.paid_amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {sb.payment_count > 0 && (
+                    <p className="text-[11px] text-on-surface-variant mt-2">Sudah ada pembayaran — nominal & pembagian dikunci.</p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === 'paylater' && features.paylater && (
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-wrap gap-3">
+            <button onClick={() => openPlAccountModal()} className={secondaryBtn}>+ Tambah Akun PayLater</button>
+            <button
+              onClick={() => openPurchaseModal()}
+              className={primaryBtn}
+              disabled={paylaterAccounts.length === 0}
+            >
+              + Catat Transaksi PayLater
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {paylaterAccounts.map((acc: any) => (
+              <div key={acc.id} className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="font-label-caps text-[11px] text-secondary uppercase">{acc.provider}</span>
+                    <h4 className="font-title-md text-base font-bold text-on-surface">{acc.account_name}</h4>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => openPlAccountModal(acc)} className="p-1 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded" title="Edit">
+                      <span className="material-symbols-outlined text-[16px]">edit</span>
+                    </button>
+                    <button onClick={() => handleDeletePaylaterAccount(acc)} className="p-1 text-on-surface-variant hover:text-error hover:bg-error/10 rounded" title="Hapus">
+                      <span className="material-symbols-outlined text-[16px]">delete</span>
+                    </button>
+                  </div>
+                </div>
+                <p className="font-display-md text-xl font-bold text-error mt-3">{formatRp(acc.unpaid_total || 0)}</p>
+                <p className="text-xs text-on-surface-variant mt-1">
+                  Tempo tgl {acc.due_day} • Bulan ini: {formatRp(acc.due_this_month || 0)}
+                  {acc.credit_limit ? ` • Sisa limit: ${formatRp(Math.max(0, acc.credit_limit - (acc.unpaid_total || 0)))}` : ''}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {paylaterPurchases.length > 0 && (
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm">
+              <h3 className="font-title-md text-base font-semibold text-on-surface mb-4">Daftar Pembelian PayLater</h3>
+              <div className="divide-y divide-outline-variant/40">
+                {paylaterPurchases.map((p: any) => (
+                  <div key={p.id} className="py-3 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-medium text-on-surface">{p.title}</p>
+                      <p className="text-xs text-on-surface-variant">
+                        {p.provider} • {p.date} • {p.tenor}x • Total {formatRp(p.total_amount)} • Terbayar {formatRp(p.paid_total || 0)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => openPurchaseModal(p)} className="p-1.5 text-on-surface-variant hover:text-secondary hover:bg-secondary/10 rounded" title="Edit">
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                      </button>
+                      <button onClick={() => handleDeletePurchase(p)} className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded" title="Hapus">
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm">
+            <h3 className="font-title-md text-base font-semibold text-on-surface mb-4">Jadwal Cicilan PayLater</h3>
+            {paylaterInstallments.length === 0 ? (
+              <p className="text-sm text-on-surface-variant">Belum ada jadwal cicilan.</p>
+            ) : (
+              <div className="divide-y divide-outline-variant/40">
+                {paylaterInstallments.map((inst: any) => (
+                  <div key={inst.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-medium text-on-surface">
+                        {inst.purchase_title} (Cicilan {inst.installment_no}/{inst.tenor})
+                      </p>
+                      <p className="text-xs text-on-surface-variant">
+                        {inst.provider} • Jatuh tempo: {inst.due_date} • Pokok {formatRp(inst.principal_part)} + Bunga {formatRp(inst.interest_part)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        <p className="text-sm font-semibold text-on-surface">{formatRp(inst.total_due - inst.paid_amount)}</p>
+                        {statusBadge(inst.status, inst.due_date)}
+                      </div>
+                      {inst.status !== 'paid' && inst.obligation_id && (
+                        <button
+                          onClick={() => openPay({
+                            id: inst.obligation_id,
+                            direction: 'debt',
+                            title: `${inst.purchase_title} (Cicilan ${inst.installment_no}/${inst.tenor})`,
+                            counterparty: inst.provider,
+                            total_amount: inst.total_due,
+                            paid_amount: inst.paid_amount,
+                          })}
+                          className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-caps text-[11px]"
+                        >
+                          Bayar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === 'riwayat' && (
+        <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl overflow-hidden shadow-sm">
+          {payments.length === 0 ? (
+            <p className="p-8 text-center text-sm text-on-surface-variant">Belum ada riwayat pembayaran.</p>
+          ) : (
+            <div className="divide-y divide-outline-variant/40">
+              {payments.map((p: any) => (
+                <div key={p.id} className="p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="font-medium text-on-surface">{p.obligation_title}</p>
+                    <p className="text-xs text-on-surface-variant">
+                      {p.counterparty} • {p.date} {p.wallet_name ? `• ${p.wallet_name}` : ''} {p.note ? `• ${p.note}` : ''}
+                    </p>
+                  </div>
+                  <p className={`font-semibold ${p.direction === 'debt' ? 'text-error' : 'text-secondary'}`}>
+                    {p.direction === 'debt' ? '-' : '+'}{formatRp(p.amount)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal: Create/Edit Utang / Piutang */}
+      <ModalOverlay
+        isOpen={obModalDir !== null}
+        onClose={() => setObModalDir(null)}
+        title={obEditId ? 'Edit Kewajiban' : (obModalDir === 'debt' ? 'Catat Utang Baru' : 'Catat Piutang Baru')}
+        width="max-w-md"
+      >
+        <div className="flex flex-col gap-4">
+          <input
+            type="text"
+            placeholder={obModalDir === 'debt' ? 'Nama Kreditur (misal: Andi)' : 'Nama Debitur (misal: Budi)'}
+            value={obCounterparty}
+            onChange={e => setObCounterparty(e.target.value)}
+            className={inputClass}
+          />
+          <input
+            type="text"
+            placeholder="Judul / Alasan (misal: Pinjam uang makan)"
+            value={obTitle}
+            onChange={e => setObTitle(e.target.value)}
+            className={inputClass}
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            placeholder="Nominal (Rp)"
+            value={obAmount ? formatNumberString(obAmount) : ''}
+            onChange={e => setObAmount(e.target.value.replace(/\D/g, ''))}
+            className={`${inputClass} font-semibold`}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">Tanggal</label>
+              <input type="date" value={obDate} onChange={e => setObDate(e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">Jatuh Tempo (Opsional)</label>
+              <input type="date" value={obDueDate} onChange={e => setObDueDate(e.target.value)} className={inputClass} />
+            </div>
+          </div>
+          <input
+            type="text"
+            placeholder="Deskripsi (opsional)"
+            value={obDescription}
+            onChange={e => setObDescription(e.target.value)}
+            className={inputClass}
+          />
+          <div>
+            <label className="block text-xs text-on-surface-variant mb-1">
+              {obModalDir === 'receivable' ? 'Dompet Sumber Dana (Opsional)' : 'Dompet Terkait (Opsional)'}
+            </label>
+            <select value={obWalletId} onChange={e => setObWalletId(e.target.value)} className={inputClass}>
+              <option value="">{obModalDir === 'receivable' ? 'Tidak memotong dompet' : 'Tanpa dompet'}</option>
+              {wallets.map(w => (
+                <option key={w.id} value={w.id}>{w.name} ({formatRp(w.balance)})</option>
+              ))}
+            </select>
+            {obModalDir === 'receivable' && !obEditId && (
+              <p className="text-[11px] text-on-surface-variant mt-1">Uang yang dikeluarkan akan dicatat sebagai pengeluaran dari dompet ini.</p>
+            )}
+          </div>
+          <input
+            type="text"
+            placeholder="Catatan tambahan (opsional)"
+            value={obNote}
+            onChange={e => setObNote(e.target.value)}
+            className={inputClass}
+          />
+          {obEditId && (
+            <p className="text-[11px] text-on-surface-variant">
+              Nominal tidak boleh lebih kecil dari jumlah yang sudah dibayar.
+            </p>
+          )}
+          <button onClick={handleSaveObligation} className={`w-full py-2.5 ${primaryBtn}`}>
+            Simpan
+          </button>
+        </div>
+      </ModalOverlay>
+
+      {/* Modal: Detail */}
+      <ModalOverlay
+        isOpen={!!detailData}
+        onClose={() => setDetailData(null)}
+        title="Detail Kewajiban"
+        width="max-w-lg"
+      >
+        {detailData && (
+          <div className="flex flex-col gap-4">
+            <div className="bg-surface-container-low rounded-xl p-4">
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <p className="font-semibold text-on-surface">{detailData.title}</p>
+                  <p className="text-xs text-on-surface-variant">
+                    {detailData.direction === 'debt' ? 'Kreditur' : 'Debitur'}: {detailData.counterparty} • {sourceLabelMap[detailData.source_type] || detailData.source_type}
+                  </p>
+                </div>
+                {statusBadge(detailData.status, detailData.due_date)}
+              </div>
+              {detailData.description && <p className="text-xs text-on-surface-variant mt-2">{detailData.description}</p>}
+              {detailData.note && <p className="text-xs text-on-surface-variant mt-1">Catatan: {detailData.note}</p>}
+              <div className="grid grid-cols-3 gap-2 mt-3 text-xs">
+                <div>
+                  <span className="block text-on-surface-variant">Total</span>
+                  <strong>{formatRp(detailData.total_amount)}</strong>
+                </div>
+                <div>
+                  <span className="block text-on-surface-variant">Terbayar</span>
+                  <strong>{formatRp(detailData.paid_amount)}</strong>
+                </div>
+                <div>
+                  <span className="block text-on-surface-variant">Sisa</span>
+                  <strong>{formatRp(detailData.total_amount - detailData.paid_amount)}</strong>
+                </div>
+              </div>
+              <p className="text-[11px] text-on-surface-variant mt-2">
+                Tanggal: {detailData.date}{detailData.due_date ? ` • Jatuh tempo: ${detailData.due_date}` : ''}
+              </p>
+            </div>
+
+            <div>
+              <h4 className="text-sm font-semibold text-on-surface mb-2">Riwayat Pembayaran</h4>
+              {(!detailData.payments || detailData.payments.length === 0) ? (
+                <p className="text-xs text-on-surface-variant">Belum ada pembayaran.</p>
+              ) : (
+                <div className="divide-y divide-outline-variant/40">
+                  {detailData.payments.map((p: any) => (
+                    <div key={p.id} className="py-2 flex justify-between text-xs">
+                      <span>
+                        {p.date} {p.wallet_name ? `• ${p.wallet_name}` : ''} {p.note ? `• ${p.note}` : ''}
+                      </span>
+                      <strong>{formatRp(p.amount + (p.fee || 0))}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2 justify-end">
+              <button
+                onClick={() => { const d = detailData; setDetailData(null); openObligationModal(d.direction, d); }}
+                className={secondaryBtn}
+              >
+                Edit
+              </button>
+              {detailData.status !== 'paid' && (
+                <button onClick={() => { const d = detailData; setDetailData(null); openPay(d); }} className={primaryBtn}>
+                  Bayar / Terima
+                </button>
+              )}
+              <button
+                onClick={() => handleDeleteObligation(detailData)}
+                className="px-4 py-2.5 rounded-lg border border-error/40 text-error hover:bg-error/10 font-label-caps text-label-caps"
+              >
+                Hapus
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalOverlay>
+
+      {/* Modal: Bayar / Terima */}
+      <ModalOverlay
+        isOpen={!!payTarget}
+        onClose={() => setPayTarget(null)}
+        title={payTarget?.direction === 'debt' ? 'Bayar Kewajiban' : 'Terima Pembayaran Piutang'}
+        width="max-w-md"
+      >
+        {payTarget && (
+          <div className="flex flex-col gap-4">
+            <div className="bg-surface-container-low rounded-xl p-3 text-xs">
+              <p className="font-semibold text-on-surface">{payTarget.title}</p>
+              <p className="text-on-surface-variant">Sisa: {formatRp(payTarget.total_amount - payTarget.paid_amount)}</p>
+            </div>
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="Nominal"
+              value={payAmount ? formatNumberString(payAmount) : ''}
+              onChange={e => setPayAmount(e.target.value.replace(/\D/g, ''))}
+              className={`${inputClass} font-semibold`}
+            />
+            {payTarget.direction === 'debt' && (
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="Biaya Admin / Bunga (Opsional)"
+                value={payFee ? formatNumberString(payFee) : ''}
+                onChange={e => setPayFee(e.target.value.replace(/\D/g, ''))}
+                className={inputClass}
+              />
+            )}
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">Tanggal Pembayaran</label>
+              <input type="date" value={payDate} onChange={e => setPayDate(e.target.value)} className={inputClass} />
+            </div>
+            <select value={payWalletId} onChange={e => setPayWalletId(e.target.value)} className={inputClass}>
+              <option value="">Tanpa dompet</option>
+              {wallets.map(w => (
+                <option key={w.id} value={w.id}>{w.name} ({formatRp(w.balance)})</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Catatan (opsional)"
+              value={payNote}
+              onChange={e => setPayNote(e.target.value)}
+              className={inputClass}
+            />
+            <button onClick={handleSinglePay} className={`w-full py-2.5 ${primaryBtn}`}>
+              Konfirmasi Pembayaran
+            </button>
+          </div>
+        )}
+      </ModalOverlay>
+
+      {/* Modal: Batch Payment */}
+      <ModalOverlay
+        isOpen={isBatchModalOpen}
+        onClose={() => setIsBatchModalOpen(false)}
+        title="Konfirmasi Pembayaran Terpilih"
+        width="max-w-md"
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-on-surface-variant">
+            Membayar <strong>{selectedDebts.length}</strong> kewajiban dengan total <strong>{formatRp(selectedDebtsTotal)}</strong>.
+          </p>
+          <div className="flex flex-col gap-2">
+            {batchGroups.map(g => (
+              <div key={g.counterparty} className="bg-surface-container-low rounded-lg p-3 text-xs">
+                <div className="flex justify-between font-semibold text-on-surface">
+                  <span>{g.counterparty}</span>
+                  <span>{formatRp(g.total)}</span>
+                </div>
+                {g.items.map((it: any) => (
+                  <div key={it.id} className="flex justify-between text-on-surface-variant mt-1">
+                    <span>{it.title}</span>
+                    <span>{formatRp(it.total_amount - it.paid_amount)}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-on-surface-variant">Pembayaran dikelompokkan per penerima.</p>
+          <select
+            value={batchWalletId}
+            onChange={e => setBatchWalletId(e.target.value)}
+            className={inputClass}
+          >
+            <option value="">Tanpa dompet</option>
+            {wallets.map(w => (
+              <option key={w.id} value={w.id}>{w.name} ({formatRp(w.balance)})</option>
+            ))}
+          </select>
+          <button onClick={handleBatchPay} className={`w-full py-2.5 ${primaryBtn}`}>
+            Bayar Sekarang
+          </button>
+        </div>
+      </ModalOverlay>
+
+      {/* Modal: PayLater Account */}
+      <ModalOverlay
+        isOpen={isPlAccOpen}
+        onClose={() => setIsPlAccOpen(false)}
+        title={plAccEditId ? 'Edit Akun PayLater' : 'Tambah Akun PayLater'}
+        width="max-w-md"
+      >
+        <div className="flex flex-col gap-4">
+          <input type="text" placeholder="Penyedia (misal: SPayLater, GoPayLater)" value={plProvider} onChange={e => setPlProvider(e.target.value)} className={inputClass} />
+          <input type="text" placeholder="Nama Akun" value={plAccName} onChange={e => setPlAccName(e.target.value)} className={inputClass} />
+          <input type="text" inputMode="numeric" placeholder="Limit Kredit (Opsional)" value={plLimit ? formatNumberString(plLimit) : ''} onChange={e => setPlLimit(e.target.value.replace(/\D/g, ''))} className={inputClass} />
+          <input type="number" min={1} max={31} placeholder="Tanggal Jatuh Tempo (1-31)" value={plDueDay} onChange={e => setPlDueDay(e.target.value)} className={inputClass} />
+          <select value={plAccWalletId} onChange={e => setPlAccWalletId(e.target.value)} className={inputClass}>
+            <option value="">Dompet Default Pembayaran (Opsional)</option>
+            {wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+          <button onClick={handleSavePaylaterAccount} className={`w-full py-2.5 ${primaryBtn}`}>Simpan</button>
+        </div>
+      </ModalOverlay>
+
+      {/* Modal: PayLater Purchase */}
+      <ModalOverlay
+        isOpen={isPlPurchaseOpen}
+        onClose={() => setIsPlPurchaseOpen(false)}
+        title={plPurchaseEditId ? 'Edit Pembelian PayLater' : 'Catat Transaksi PayLater'}
+        width="max-w-md"
+      >
+        <div className="flex flex-col gap-4">
+          <select value={plPurchaseAccId} onChange={e => setPlPurchaseAccId(e.target.value)} className={inputClass}>
+            {paylaterAccounts.map((a: any) => (
+              <option key={a.id} value={a.id}>{a.provider} - {a.account_name}</option>
+            ))}
+          </select>
+          <input type="text" placeholder="Nama Transaksi" value={plPurchaseTitle} onChange={e => setPlPurchaseTitle(e.target.value)} className={inputClass} />
+          <input type="text" inputMode="numeric" placeholder="Nominal Pokok (Rp)" value={plPrincipal ? formatNumberString(plPrincipal) : ''} onChange={e => setPlPrincipal(e.target.value.replace(/\D/g, ''))} className={inputClass} />
+          <input type="text" inputMode="numeric" placeholder="Total Bunga / Biaya Admin (Opsional)" value={plInterest ? formatNumberString(plInterest) : ''} onChange={e => setPlInterest(e.target.value.replace(/\D/g, ''))} className={inputClass} />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">Tenor (bulan)</label>
+              <input type="number" min={1} max={36} value={plTenor} onChange={e => setPlTenor(e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">Tanggal</label>
+              <input type="date" value={plDate} onChange={e => setPlDate(e.target.value)} className={inputClass} />
+            </div>
+          </div>
+          <select value={plWalletId} onChange={e => setPlWalletId(e.target.value)} className={inputClass}>
+            <option value="">Dompet Utama (default)</option>
+            {wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+          <input type="text" placeholder="Catatan (opsional)" value={plNote} onChange={e => setPlNote(e.target.value)} className={inputClass} />
+          <p className="text-[11px] text-on-surface-variant">
+            Pembelian dicatat sebagai pengeluaran. Saat cicilan dibayar, saldo dompet berkurang dan kewajiban berkurang tanpa mencatat pengeluaran baru.
+          </p>
+          <button onClick={handleSavePurchase} className={`w-full py-2.5 ${primaryBtn}`}>
+            {plPurchaseEditId ? 'Simpan Perubahan' : 'Buat Jadwal Cicilan'}
+          </button>
+        </div>
+      </ModalOverlay>
+
+      {/* Modal: Split Bill */}
+      <ModalOverlay
+        isOpen={isSplitOpen}
+        onClose={() => setIsSplitOpen(false)}
+        title={sbEditId ? 'Edit Patungan' : 'Buat Patungan Baru'}
+        width="max-w-lg"
+      >
+        <div className="flex flex-col gap-3 max-h-[75vh] overflow-y-auto pr-1">
+          <input type="text" placeholder="Nama Patungan (misal: Makan Malam)" value={sbTitle} onChange={e => setSbTitle(e.target.value)} className={inputClass} />
+          <div className="grid grid-cols-2 gap-2">
+            <input type="text" placeholder="Kategori" value={sbCategory} onChange={e => setSbCategory(e.target.value)} className={inputClass} />
+            <input type="text" inputMode="numeric" placeholder="Total Biaya (Rp)" value={sbTotal ? formatNumberString(sbTotal) : ''} onChange={e => setSbTotal(e.target.value.replace(/\D/g, ''))} className={inputClass} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <select value={sbMethod} onChange={e => setSbMethod(e.target.value as any)} className={inputClass}>
+              <option value="equal">Bagi Rata</option>
+              <option value="custom">Nominal Khusus</option>
+              <option value="percentage">Persentase (%)</option>
+            </select>
+            <input type="date" value={sbDate} onChange={e => setSbDate(e.target.value)} className={inputClass} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <select value={sbWalletId} onChange={e => setSbWalletId(e.target.value)} className={inputClass}>
+              <option value="">Dompet Saya (Opsional)</option>
+              {wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+            <select value={sbPayer} onChange={e => setSbPayer(e.target.value)} className={inputClass}>
+              <option value="self">Saya yang Membayar</option>
+              {sbParticipants.filter(p => p.name.trim()).map((p, i) => (
+                <option key={i} value={p.name}>{p.name} yang Membayar</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-medium text-on-surface-variant">Peserta Lain</span>
+              <button
+                type="button"
+                onClick={() => setSbParticipants(prev => [...prev, { name: `Teman ${prev.length + 1}`, share_amount: '' }])}
+                className="text-xs text-secondary hover:underline"
+              >
+                + Tambah Peserta
+              </button>
+            </div>
+            <div className="grid grid-cols-[1fr_auto_1fr_auto] gap-2 items-center text-[11px] text-on-surface-variant px-1">
+              <span>Peserta</span><span></span><span>{sbMethod === 'equal' ? 'Porsi (otomatis)' : sbMethod === 'percentage' ? 'Persentase (%)' : 'Nominal (Rp)'}</span><span></span>
+            </div>
+            {sbParticipants.map((p, idx) => (
+              <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                <input
+                  type="text"
+                  value={p.name}
+                  onChange={e => {
+                    const next = [...sbParticipants];
+                    next[idx].name = e.target.value;
+                    setSbParticipants(next);
+                  }}
+                  className={`${inputClass} py-1.5 px-2 text-xs`}
+                />
+                <input
+                  type="text"
+                  disabled={sbMethod === 'equal'}
+                  placeholder={sbMethod === 'percentage' ? '%' : 'Porsi'}
+                  value={p.share_amount}
+                  onChange={e => {
+                    const next = [...sbParticipants];
+                    next[idx].share_amount = sbMethod === 'percentage' ? e.target.value : e.target.value.replace(/\D/g, '');
+                    setSbParticipants(next);
+                  }}
+                  className={`${inputClass} py-1.5 px-2 text-xs disabled:opacity-50`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setSbParticipants(prev => prev.filter((_, i) => i !== idx))}
+                  className="p-1 text-on-surface-variant hover:text-error"
+                  title="Hapus peserta"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+            ))}
+          </div>
+          <input type="text" placeholder="Catatan (opsional)" value={sbNote} onChange={e => setSbNote(e.target.value)} className={inputClass} />
+          <p className="text-[11px] text-on-surface-variant">
+            Porsi pribadi dicatat sebagai pengeluaran. Jika Anda membayar, porsi peserta lain menjadi piutang. Jika orang lain membayar, porsi Anda menjadi utang.
+          </p>
+          <button onClick={handleSaveSplitBill} className={`w-full py-2.5 ${primaryBtn}`}>Simpan Patungan</button>
+        </div>
+      </ModalOverlay>
+    </div>
+  );
+};
+
+export default ObligationManager;

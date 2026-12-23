@@ -55,11 +55,11 @@ router.get('/overview', (req, res) => {
   ).get() as { total: number };
 
   // Dynamic income
-  const incomeQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' ${whereSQL}`;
+  const incomeQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' ${whereSQL}`;
   const monthlyIncome = db.prepare(incomeQuery).get(...params) as { total: number };
 
   // Dynamic expenses
-  const expenseQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' ${whereSQL}`;
+  const expenseQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'liability_settlement' ${whereSQL}`;
   const monthlyExpenses = db.prepare(expenseQuery).get(...params) as { total: number };
 
   // Previous month for trend calculation
@@ -68,11 +68,11 @@ router.get('/overview', (req, res) => {
   const prevPeriod = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
 
   const prevExpenses = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND date LIKE ? || '%'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'liability_settlement' AND date LIKE ? || '%'`
   ).get(prevPeriod) as { total: number };
 
   const prevIncome = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND date LIKE ? || '%'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE ? || '%'`
   ).get(prevPeriod) as { total: number };
 
   // Expense & savings limits from settings
@@ -116,8 +116,8 @@ router.get('/cashflow', (req, res) => {
       )
       SELECT 
         d.date as period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND date = d.date), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND date = d.date), 0) as expense
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date = d.date), 0) as income,
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'liability_settlement' AND date = d.date), 0) as expense
       FROM days d
       ORDER BY d.date ASC
     `).all();
@@ -132,8 +132,8 @@ router.get('/cashflow', (req, res) => {
       )
       SELECT 
         d.date as period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND date = d.date), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND date = d.date), 0) as expense
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date = d.date), 0) as income,
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'liability_settlement' AND date = d.date), 0) as expense
       FROM days d
       ORDER BY d.date ASC
     `).all();
@@ -148,8 +148,8 @@ router.get('/cashflow', (req, res) => {
       )
       SELECT 
         m.period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND date LIKE m.period || '%'), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND date LIKE m.period || '%'), 0) as expense
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE m.period || '%'), 0) as income,
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'liability_settlement' AND date LIKE m.period || '%'), 0) as expense
       FROM months m
       ORDER BY m.period ASC
     `).all();
@@ -165,8 +165,8 @@ router.get('/cashflow', (req, res) => {
       )
       SELECT 
         ms.period,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND date LIKE ms.period || '%'), 0) as income,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND date LIKE ms.period || '%'), 0) as expense
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE ms.period || '%'), 0) as income,
+        COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'liability_settlement' AND date LIKE ms.period || '%'), 0) as expense
       FROM month_series ms
       ORDER BY ms.period ASC
     `).all(months);
@@ -179,7 +179,7 @@ router.get('/cashflow', (req, res) => {
 router.get('/top-expenses', (req, res) => {
   const { wallet_id, category_id, date_from, date_to, period } = req.query;
 
-  let whereClauses: string[] = ["t.type = 'expense'"];
+  let whereClauses: string[] = ["t.type = 'expense'", "COALESCE(t.flow_kind, '') != 'liability_settlement'"];
   let params: any[] = [];
 
   if (category_id) {
@@ -274,8 +274,8 @@ router.get('/savings-rate', (req, res) => {
     )
     SELECT 
       ms.period,
-      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND date LIKE ms.period || '%'), 0) as income,
-      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND date LIKE ms.period || '%'), 0) as expense
+      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') != 'receivable_payment' AND date LIKE ms.period || '%'), 0) as income,
+      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') != 'liability_settlement' AND date LIKE ms.period || '%'), 0) as expense
     FROM month_series ms
     ORDER BY ms.period ASC
   `).all(months);

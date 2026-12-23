@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS transactions (
     wallet_id       TEXT NOT NULL,
     to_wallet_id        TEXT,  -- hanya untuk transfer
     transfer_group_id   TEXT,  -- menghubungkan transfer & biaya admin
+    flow_kind           TEXT,  -- receivable_payment | liability_settlement | debt_payment | paylater_purchase
+    cash_effect         INTEGER NOT NULL DEFAULT 1,  -- 0 = dicatat tanpa mengubah saldo dompet
+    source_type         TEXT,  -- obligasi/patungan/paylater/subscription
+    source_id           TEXT,
     note                TEXT,
     created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,
@@ -83,6 +87,9 @@ CREATE TABLE IF NOT EXISTS budgets (
     is_done     INTEGER NOT NULL DEFAULT 0,  -- 0=false, 1=true (isPaid/isBought)
     details     TEXT,  -- JSON array for sub-items, nullable
     period      TEXT NOT NULL,  -- YYYY-MM
+        due_date    TEXT,
+    wallet_id   TEXT,
+    note        TEXT,
     created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
@@ -159,3 +166,199 @@ CREATE TABLE IF NOT EXISTS settings (
 -- Default settings
 INSERT OR IGNORE INTO settings (key, value) VALUES ('expense_limit', '3000000');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('savings_target', '250000');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_debts', 'true');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_split_bills', 'true');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_paylater', 'true');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_subscriptions', 'true');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_recurring_templates', 'true');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('enable_reminders', 'true');
+
+
+-- ============================================================
+-- OBLIGATIONS: Akun virtual Utang & Piutang
+-- ============================================================
+CREATE TABLE IF NOT EXISTS obligations (
+    id              TEXT PRIMARY KEY,
+    direction       TEXT NOT NULL CHECK (direction IN ('debt', 'receivable')),
+    source_type     TEXT NOT NULL CHECK (source_type IN ('personal', 'split_bill', 'paylater', 'subscription')),
+    source_id       TEXT,
+    counterparty    TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    description     TEXT,
+    note            TEXT,
+    total_amount    INTEGER NOT NULL CHECK (total_amount > 0),
+    paid_amount     INTEGER NOT NULL DEFAULT 0,
+    date            TEXT NOT NULL,
+    due_date        TEXT,
+    status          TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'partial', 'paid')),
+    wallet_id       TEXT,
+    origin_tx_id    TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_obligations_direction ON obligations(direction);
+CREATE INDEX IF NOT EXISTS idx_obligations_status ON obligations(status);
+CREATE INDEX IF NOT EXISTS idx_obligations_due_date ON obligations(due_date);
+
+-- ============================================================
+-- OBLIGATION_PAYMENTS: Riwayat pembayaran utang & piutang
+-- ============================================================
+CREATE TABLE IF NOT EXISTS obligation_payments (
+    id              TEXT PRIMARY KEY,
+    obligation_id   TEXT NOT NULL,
+    amount          INTEGER NOT NULL CHECK (amount > 0),
+    fee             INTEGER NOT NULL DEFAULT 0,
+    wallet_id       TEXT,
+    transaction_id  TEXT,
+    date            TEXT NOT NULL,
+    note            TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (obligation_id) REFERENCES obligations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_obligation_payments_ob ON obligation_payments(obligation_id);
+
+-- ============================================================
+-- PAYLATER_ACCOUNTS: Penyedia PayLater
+-- ============================================================
+CREATE TABLE IF NOT EXISTS paylater_accounts (
+    id              TEXT PRIMARY KEY,
+    provider        TEXT NOT NULL,
+    account_name    TEXT NOT NULL,
+    credit_limit    INTEGER,
+    billing_day     INTEGER DEFAULT 1,
+    due_day         INTEGER DEFAULT 15,
+    wallet_id       TEXT,
+    note            TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- ============================================================
+-- PAYLATER_PURCHASES: Transaksi pembelian PayLater
+-- ============================================================
+CREATE TABLE IF NOT EXISTS paylater_purchases (
+    id              TEXT PRIMARY KEY,
+    account_id      TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    principal_amount INTEGER NOT NULL CHECK (principal_amount > 0),
+    interest_amount INTEGER NOT NULL DEFAULT 0,
+    total_amount    INTEGER NOT NULL CHECK (total_amount > 0),
+    tenor           INTEGER NOT NULL CHECK (tenor >= 1),
+    date            TEXT NOT NULL,
+    expense_tx_id   TEXT,
+    note            TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (account_id) REFERENCES paylater_accounts(id) ON DELETE CASCADE
+);
+
+-- ============================================================
+-- PAYLATER_INSTALLMENTS: Jadwal cicilan PayLater
+-- ============================================================
+CREATE TABLE IF NOT EXISTS paylater_installments (
+    id              TEXT PRIMARY KEY,
+    purchase_id     TEXT NOT NULL,
+    account_id      TEXT NOT NULL,
+    installment_no  INTEGER NOT NULL,
+    principal_part  INTEGER NOT NULL,
+    interest_part   INTEGER NOT NULL DEFAULT 0,
+    total_due       INTEGER NOT NULL,
+    paid_amount     INTEGER NOT NULL DEFAULT 0,
+    due_date        TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'partial', 'paid')),
+    obligation_id   TEXT,
+    FOREIGN KEY (purchase_id) REFERENCES paylater_purchases(id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES paylater_accounts(id) ON DELETE CASCADE
+);
+
+-- ============================================================
+-- SPLIT_BILLS & PARTICIPANTS: Patungan
+-- ============================================================
+CREATE TABLE IF NOT EXISTS split_bills (
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL,
+    category        TEXT,
+    total_amount    INTEGER NOT NULL CHECK (total_amount > 0),
+    date            TEXT NOT NULL,
+    split_method    TEXT NOT NULL CHECK (split_method IN ('equal', 'custom', 'percentage')),
+    wallet_id       TEXT,
+    payer_is_self   INTEGER NOT NULL DEFAULT 1,
+    payer_name      TEXT,
+    expense_tx_id   TEXT,
+    note            TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS split_bill_participants (
+    id              TEXT PRIMARY KEY,
+    split_bill_id   TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    is_self         INTEGER NOT NULL DEFAULT 0,
+    share_amount    INTEGER NOT NULL DEFAULT 0,
+    paid_amount     INTEGER NOT NULL DEFAULT 0,
+    obligation_id   TEXT,
+    FOREIGN KEY (split_bill_id) REFERENCES split_bills(id) ON DELETE CASCADE
+);
+
+-- ============================================================
+-- SUBSCRIPTIONS & RECURRING TEMPLATES
+-- ============================================================
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id              TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL DEFAULT 'subscription' CHECK (kind IN ('subscription', 'recurring_template')),
+    name            TEXT NOT NULL,
+    plan_name       TEXT,
+    logo_path       TEXT,
+    price           INTEGER NOT NULL CHECK (price > 0),
+    billing_cycle   TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_cycle IN ('monthly', 'yearly', 'weekly')),
+    billing_day     INTEGER NOT NULL DEFAULT 1,  -- tanggal tarik dana (bulanan/tahunan, 1-31)
+    billing_month   INTEGER,  -- bulan tarik dana (tahunan, 1-12)
+    charge_weekday  INTEGER,  -- hari tarik dana (mingguan, 1=Senin .. 7=Minggu)
+    start_date      TEXT NOT NULL,
+    end_date        TEXT,
+    wallet_id       TEXT,
+    split_method    TEXT NOT NULL DEFAULT 'equal' CHECK (split_method IN ('equal', 'custom')),
+    is_active       INTEGER NOT NULL DEFAULT 1,
+    note            TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS subscription_members (
+    id              TEXT PRIMARY KEY,
+    subscription_id TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    is_self         INTEGER NOT NULL DEFAULT 0,
+    custom_amount   INTEGER,
+    joined_at       TEXT NOT NULL,
+    left_at         TEXT,
+    is_active       INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS subscription_periods (
+    id              TEXT PRIMARY KEY,
+    subscription_id TEXT NOT NULL,
+    period          TEXT NOT NULL,
+    total_amount    INTEGER NOT NULL CHECK (total_amount > 0),
+    due_date        TEXT NOT NULL,
+    payer_is_self   INTEGER NOT NULL DEFAULT 1,
+    payer_name      TEXT,
+    expense_tx_id   TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS subscription_period_members (
+    id              TEXT PRIMARY KEY,
+    period_id       TEXT NOT NULL,
+    member_id       TEXT NOT NULL,
+    member_name     TEXT NOT NULL,
+    is_self         INTEGER NOT NULL DEFAULT 0,
+    amount_due      INTEGER NOT NULL DEFAULT 0,
+    paid_amount     INTEGER NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'partial', 'paid')),
+    obligation_id   TEXT,
+    FOREIGN KEY (period_id) REFERENCES subscription_periods(id) ON DELETE CASCADE
+);

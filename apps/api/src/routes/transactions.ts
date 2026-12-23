@@ -7,7 +7,7 @@ const router = Router();
 
 // GET /api/transactions — List with filters & pagination
 router.get('/', (req, res) => {
-  const { type, category_id, wallet_id, date_from, date_to, period, page, limit: rawLimit } = req.query;
+  const { type, category_id, wallet_id, date_from, date_to, period, source_type, page, limit: rawLimit } = req.query;
   const pageNum = safeInt(page, 1);
   const limitNum = safeInt(rawLimit, 20);
   const offset = (pageNum - 1) * limitNum;
@@ -18,6 +18,10 @@ router.get('/', (req, res) => {
   if (type) {
     whereClauses.push('t.type = ?');
     params.push(type);
+  }
+  if (source_type) {
+    whereClauses.push('t.source_type = ?');
+    params.push(source_type);
   }
   if (category_id) {
     whereClauses.push('t.category_id = ?');

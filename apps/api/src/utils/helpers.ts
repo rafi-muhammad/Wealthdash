@@ -117,21 +117,22 @@ export function validateLogoSizeAndFormat(logoPath: string | null | undefined): 
  * This is the source of truth — called after any transaction mutation.
  */
 export function recalculateWalletBalance(walletId: string): void {
-  // Income adds to wallet, expense subtracts, transfer-from subtracts
+  // Income adds to wallet, expense subtracts, transfer-from subtracts.
+  // Transactions with cash_effect = 0 (e.g. PayLater purchase) are recorded but do not move wallet cash.
   const incomeSum = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE wallet_id = ? AND type = 'income'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE wallet_id = ? AND type = 'income' AND cash_effect = 1`
   ).get(walletId) as { total: number };
 
   const expenseSum = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE wallet_id = ? AND type = 'expense'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE wallet_id = ? AND type = 'expense' AND cash_effect = 1`
   ).get(walletId) as { total: number };
 
   const transferOutSum = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE wallet_id = ? AND type = 'transfer'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE wallet_id = ? AND type = 'transfer' AND cash_effect = 1`
   ).get(walletId) as { total: number };
 
   const transferInSum = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE to_wallet_id = ? AND type = 'transfer'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE to_wallet_id = ? AND type = 'transfer' AND cash_effect = 1`
   ).get(walletId) as { total: number };
 
   const newBalance = incomeSum.total - expenseSum.total - transferOutSum.total + transferInSum.total;

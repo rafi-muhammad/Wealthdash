@@ -1,5 +1,6 @@
 import { useApi, formatRp } from '../hooks/useApi';
-import { analyticsApi } from '../services/api';
+import { analyticsApi, obligationsApi } from '../services/api';
+import type { FeatureFlags } from '../types';
 import OverviewCard from '../components/OverviewCard';
 import ProgressBarCard from '../components/ProgressBarCard';
 import CashFlowChart from '../components/CashFlowChart';
@@ -9,10 +10,17 @@ import RecentTransactions from '../components/RecentTransactions';
 interface DashboardProps {
   onOpenTransaction: () => void;
   onViewAllTransactions: () => void;
+  onOpenObligations?: () => void;
+  features?: FeatureFlags;
 }
 
-const Dashboard = ({ onOpenTransaction, onViewAllTransactions }: DashboardProps) => {
+const Dashboard = ({ onOpenTransaction, onViewAllTransactions, onOpenObligations, features }: DashboardProps) => {
   const { data: overview } = useApi(() => analyticsApi.overview(), []);
+  const showObligationsSummary = !!features && (features.debts || features.paylater || features.split_bills);
+  const { data: obligationSummary } = useApi(
+    () => (showObligationsSummary ? obligationsApi.summary() : Promise.resolve(null)),
+    [showObligationsSummary]
+  );
 
   // Compute trends vs previous month
   const expenseTrend = overview && overview.prevMonthExpenses > 0
@@ -113,6 +121,62 @@ const Dashboard = ({ onOpenTransaction, onViewAllTransactions }: DashboardProps)
         {/* ROW 3: Charts */}
         <CashFlowChart />
         <AssetAllocation />
+
+        {/* ROW 3.5: Liabilities Summary (integrated, not a separate menu) */}
+        {showObligationsSummary && obligationSummary && (
+          <div className="col-span-1 md:col-span-12 bg-surface-container-lowest border border-surface-variant rounded-xl p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <h3 className="font-headline-md text-headline-md text-on-surface">Ringkasan Kewajiban</h3>
+              {onOpenObligations && (
+                <button
+                  onClick={onOpenObligations}
+                  className="text-secondary text-body-sm font-medium hover:underline flex items-center gap-1 self-start sm:self-auto"
+                >
+                  Kelola di Transaksi
+                  <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Total Utang</span>
+                <p className="text-xl font-bold text-error mt-1">{formatRp(obligationSummary.total_debt || 0)}</p>
+                <span className="text-[11px] text-on-surface-variant">Jatuh tempo bulan ini: {formatRp(obligationSummary.due_this_month || 0)}</span>
+              </div>
+              <div>
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Total Piutang</span>
+                <p className="text-xl font-bold text-secondary mt-1">{formatRp(obligationSummary.total_receivable || 0)}</p>
+                <span className="text-[11px] text-on-surface-variant">Belum diterima</span>
+              </div>
+              <div>
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Tagihan PayLater</span>
+                <p className="text-xl font-bold text-on-surface mt-1">{formatRp(obligationSummary.paylater_total || 0)}</p>
+                <span className="text-[11px] text-on-surface-variant">Sisa cicilan</span>
+              </div>
+              <div>
+                <span className="font-label-caps text-[11px] text-on-surface-variant uppercase">Terlambat</span>
+                <p className={`text-xl font-bold mt-1 ${(obligationSummary.overdue_debt || 0) > 0 ? 'text-error' : 'text-on-surface'}`}>{formatRp(obligationSummary.overdue_debt || 0)}</p>
+                <span className="text-[11px] text-on-surface-variant">{obligationSummary.unpaid_count || 0} kewajiban belum lunas</span>
+              </div>
+            </div>
+            {features?.reminders && obligationSummary.upcoming && obligationSummary.upcoming.length > 0 && (
+              <div className="mt-5 pt-4 border-t border-outline-variant/40">
+                <h4 className="font-label-caps text-[11px] text-on-surface-variant uppercase mb-2">Pengingat Jatuh Tempo</h4>
+                <div className="flex flex-col gap-2">
+                  {obligationSummary.upcoming.slice(0, 3).map((u: any) => (
+                    <div key={u.id} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="text-on-surface truncate">{u.title} • {u.counterparty}</span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <span className="text-on-surface-variant">Tempo {u.due_date}</span>
+                        <strong className={u.direction === 'debt' ? 'text-error' : 'text-secondary'}>{formatRp(u.total_amount - u.paid_amount)}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ROW 4: Recent Transactions Table */}
         <RecentTransactions onViewAll={onViewAllTransactions} />
