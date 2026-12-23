@@ -53,7 +53,7 @@ const Tabungan = () => {
 
   return (
     <div className="flex-1 overflow-y-auto bg-surface-container-low px-margin-mobile py-6 md:px-margin-desktop md:py-8">
-      <div className="max-w-container-max-width mx-auto flex flex-col gap-card-gap">
+      <div className="w-full flex flex-col gap-card-gap">
         {/* Page Header */}
         <header className="flex flex-col gap-2">
           <h2 className="font-display-lg-mobile md:font-display-lg text-display-lg-mobile md:text-display-lg text-on-surface">Target Tabungan</h2>

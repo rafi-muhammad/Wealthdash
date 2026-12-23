@@ -65,7 +65,7 @@ const Transaksi = ({
   const hasObligationFeatures = features.debts || features.split_bills || features.paylater;
 
   return (
-    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop mb-20 md:mb-0 max-w-container-max-width mx-auto w-full flex flex-col gap-5">
+    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop mb-20 md:mb-0 w-full flex flex-col gap-5">
       {/* Header */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>

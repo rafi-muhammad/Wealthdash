@@ -229,7 +229,7 @@ const Dompet = ({ onSelectWallet }: DompetProps) => {
 
   return (
     <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop bg-background">
-      <div className="max-w-container-max-width mx-auto">
+      <div className="w-full">
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
           <div>

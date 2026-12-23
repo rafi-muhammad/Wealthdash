@@ -53,7 +53,7 @@ const Kategori = ({ onBack }: KategoriProps) => {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop max-w-container-max-width mx-auto w-full flex flex-col gap-8 mb-20 md:mb-0">
+    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop w-full flex flex-col gap-8 mb-20 md:mb-0">
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           {onBack && (

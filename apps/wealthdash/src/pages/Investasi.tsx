@@ -79,7 +79,7 @@ const Investasi = () => {
   const nonInvestmentWallets = (walletsData?.wallets || []).filter(w => w.cluster !== 'investment');
 
   return (
-    <div className="flex-1 p-margin-mobile md:p-margin-desktop bg-background max-w-container-max-width mx-auto w-full">
+    <div className="flex-1 p-margin-mobile md:p-margin-desktop bg-background w-full">
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
         <div>

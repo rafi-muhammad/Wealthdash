@@ -7,7 +7,7 @@ interface AnalyticsProps {
 
 const Analytics = ({ refreshTrigger = 0 }: AnalyticsProps) => {
   return (
-    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop w-full max-w-container-max-width mx-auto">
+    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop w-full ">
       <div className="flex flex-col gap-card-gap pb-12">
         {/* Page Header */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">

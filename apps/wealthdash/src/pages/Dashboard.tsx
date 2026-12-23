@@ -48,7 +48,7 @@ const Dashboard = ({ onOpenTransaction, onViewAllTransactions, onOpenObligations
     : 0;
 
   return (
-    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop w-full max-w-container-max-width mx-auto">
+    <div className="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop w-full">
       {/* Page Header (Desktop) */}
       <div className="hidden md:flex justify-between items-end mb-8">
         <div>
