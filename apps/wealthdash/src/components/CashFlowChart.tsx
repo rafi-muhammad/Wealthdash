@@ -83,6 +83,13 @@ const CashFlowChart = () => {
     };
   });
 
+  // Titik hanya ditampilkan pada hari/bulan yang punya transaksi agar perubahan mudah terlihat.
+  const renderDot = (color: string) => (props: any) => {
+    const { cx, cy, value } = props;
+    if (!value) return null;
+    return <circle cx={cx} cy={cy} r={3} fill={color} stroke="#ffffff" strokeWidth={1} />;
+  };
+
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
       const item = payload[0].payload;
@@ -150,7 +157,7 @@ const CashFlowChart = () => {
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
               data={chartData}
-              margin={{ top: 5, right: 10, left: -20, bottom: 5 }}
+              margin={{ top: 5, right: 0, left: -20, bottom: 5 }}
             >
               {/* <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" /> */}
               <XAxis 
@@ -161,10 +168,21 @@ const CashFlowChart = () => {
                 dy={10}
               />
               <YAxis 
+                yAxisId="income"
                 axisLine={false} 
                 tickLine={false} 
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 11, fill: '#0284c7' }}
                 tickFormatter={yAxisFormatter}
+                domain={[0, 'auto']}
+              />
+              <YAxis 
+                yAxisId="expense"
+                orientation="right"
+                axisLine={false} 
+                tickLine={false} 
+                tick={{ fontSize: 11, fill: '#f87171' }}
+                tickFormatter={yAxisFormatter}
+                domain={[0, 'auto']}
               />
               <Tooltip content={<CustomTooltip />} />
               <Legend 
@@ -174,21 +192,25 @@ const CashFlowChart = () => {
                 wrapperStyle={{ fontSize: '13px', paddingTop: '10px' }}
               />
               <Line 
+                yAxisId="income"
                 type="monotone" 
                 dataKey="Income" 
                 stroke="#0284c7" 
                 strokeWidth={3} 
-                dot={false}
+                dot={renderDot('#0284c7')}
                 activeDot={{ r: 6 }} 
+                isAnimationActive={false}
               />
               <Line 
+                yAxisId="expense"
                 type="monotone" 
                 dataKey="Expenses" 
                 stroke="#f87171" 
                 strokeWidth={3} 
                 strokeDasharray="5 5" 
-                dot={false}
+                dot={renderDot('#f87171')}
                 activeDot={{ r: 6 }} 
+                isAnimationActive={false}
               />
             </LineChart>
           </ResponsiveContainer>
