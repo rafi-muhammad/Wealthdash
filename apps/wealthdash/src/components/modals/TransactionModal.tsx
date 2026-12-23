@@ -477,7 +477,15 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelClass}>Kategori</label>
-              <input type="text" value={sbCategory} onChange={e => setSbCategory(e.target.value)} placeholder="Contoh: Makan Bersama" className={inputClass} />
+              <select value={sbCategory} onChange={e => setSbCategory(e.target.value)} className={`${inputClass} appearance-none`}>
+                <option value="">Tanpa kategori</option>
+                {sbCategory && !expenseCategories.some((c: any) => c.name === sbCategory) && (
+                  <option value={sbCategory}>{sbCategory}</option>
+                )}
+                {expenseCategories.map((c: any) => (
+                  <option key={c.id} value={c.name}>{c.name}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label className={labelClass}>Total Biaya</label>

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useApi, formatRp, formatNumberString, parseNumberString } from '../hooks/useApi';
-import { obligationsApi, paylaterApi, splitBillsApi, walletsApi } from '../services/api';
+import { obligationsApi, paylaterApi, splitBillsApi, walletsApi, categoriesApi } from '../services/api';
 import type { FeatureFlags } from '../types';
 import ModalOverlay from './modals/ModalOverlay';
 
@@ -64,6 +64,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const { data: paylaterPurchasesData, refetch: refetchPurchases } = useApi(() => paylaterApi.purchases(), []);
   const { data: splitBillsData, refetch: refetchSplitBills } = useApi(() => splitBillsApi.list(), []);
   const { data: walletsData } = useApi(() => walletsApi.list(), []);
+  const { data: categoriesData } = useApi(() => categoriesApi.list(), []);
 
   const debts = debtsData || [];
   const receivables = receivablesData || [];
@@ -73,6 +74,7 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
   const paylaterPurchases = paylaterPurchasesData || [];
   const splitBills = splitBillsData || [];
   const wallets = walletsData?.wallets || [];
+  const expenseCategories = categoriesData?.expense || [];
 
   const refetchAll = () => {
     refetchDebts();
@@ -1147,7 +1149,15 @@ const ObligationManager = ({ features, onDataChanged, focusDirection = 'debt' }:
         <div className="flex flex-col gap-3 max-h-[75vh] overflow-y-auto pr-1">
           <input type="text" placeholder="Nama Patungan (misal: Makan Malam)" value={sbTitle} onChange={e => setSbTitle(e.target.value)} className={inputClass} />
           <div className="grid grid-cols-2 gap-2">
-            <input type="text" placeholder="Kategori" value={sbCategory} onChange={e => setSbCategory(e.target.value)} className={inputClass} />
+            <select value={sbCategory} onChange={e => setSbCategory(e.target.value)} className={inputClass}>
+              <option value="">Tanpa kategori</option>
+              {sbCategory && !expenseCategories.some((c: any) => c.name === sbCategory) && (
+                <option value={sbCategory}>{sbCategory}</option>
+              )}
+              {expenseCategories.map((c: any) => (
+                <option key={c.id} value={c.name}>{c.name}</option>
+              ))}
+            </select>
             <input type="text" inputMode="numeric" placeholder="Total Biaya (Rp)" value={sbTotal ? formatNumberString(sbTotal) : ''} onChange={e => setSbTotal(e.target.value.replace(/\D/g, ''))} className={inputClass} />
           </div>
           <div className="grid grid-cols-2 gap-2">

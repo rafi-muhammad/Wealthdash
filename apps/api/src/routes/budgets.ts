@@ -176,7 +176,7 @@ router.patch('/:id/toggle', (req, res) => {
       // Find matching category if available
       let categoryId = null;
       if (existing.category) {
-        const cat = db.prepare(`SELECT id FROM categories WHERE name = ? AND type = 'expense' LIMIT 1`).get(existing.category) as any;
+        const cat = db.prepare(`SELECT id FROM categories WHERE LOWER(name) = LOWER(?) AND type = 'expense' LIMIT 1`).get(existing.category) as any;
         if (cat) categoryId = cat.id;
       }
 

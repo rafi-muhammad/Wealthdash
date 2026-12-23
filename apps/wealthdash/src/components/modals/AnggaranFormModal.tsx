@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import ModalOverlay from './ModalOverlay';
-import { formatNumberString, parseNumberString } from '../../hooks/useApi';
+import { useApi, formatNumberString, parseNumberString } from '../../hooks/useApi';
+import { categoriesApi } from '../../services/api';
 
 interface AnggaranFormModalProps {
   isOpen: boolean;
@@ -21,6 +22,11 @@ const AnggaranFormModal = ({ isOpen, onClose, mode, initialData, wallets = [], o
   const [dueDate, setDueDate] = useState('');
   const [walletId, setWalletId] = useState('');
   const [note, setNote] = useState('');
+  const { data: categoriesData } = useApi(
+    () => (isOpen ? categoriesApi.list() : Promise.resolve(null)),
+    [isOpen]
+  );
+  const expenseCategories = categoriesData?.expense || [];
 
   useEffect(() => {
     if (isOpen) {
@@ -76,13 +82,19 @@ const AnggaranFormModal = ({ isOpen, onClose, mode, initialData, wallets = [], o
 
         <div>
           <label className="block font-body-sm text-body-sm text-on-surface-variant mb-1.5">Kategori</label>
-          <input
-            type="text"
-            placeholder={isWishlist ? "Contoh: Gadget, Fashion, Kosan" : "Contoh: Utilitas, Hiburan, Kebutuhan"}
+          <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
             className={inputClass}
-          />
+          >
+            <option value="">Tanpa kategori</option>
+            {category && !expenseCategories.some((c: any) => c.name === category) && (
+              <option value={category}>{category}</option>
+            )}
+            {expenseCategories.map((c: any) => (
+              <option key={c.id} value={c.name}>{c.name}</option>
+            ))}
+          </select>
         </div>
 
         {!isWishlist && (
