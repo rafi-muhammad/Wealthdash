@@ -11,6 +11,7 @@ interface TransactionModalProps {
   editMode?: boolean;
   initialData?: any;
   features?: FeatureFlags;
+  lockedWalletId?: string;
   onSaved?: () => void;
 }
 
@@ -19,7 +20,7 @@ type OtherActivity = '' | 'debt' | 'receivable' | 'split_bill' | 'paylater';
 const inputClass = 'w-full bg-surface-container-lowest border border-outline-variant/50 rounded-lg py-2.5 px-4 focus:outline-none focus:ring-2 focus:ring-secondary/50 text-on-surface text-body-md';
 const labelClass = 'block font-body-sm text-body-sm text-on-surface-variant mb-1.5';
 
-const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = false, initialData, features, onSaved }: TransactionModalProps) => {
+const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = false, initialData, features, lockedWalletId, onSaved }: TransactionModalProps) => {
   const [activeTab, setActiveTab] = useState<'income' | 'expense' | 'transfer'>(defaultTab);
   const [otherActivity, setOtherActivity] = useState<OtherActivity>('');
   const [saving, setSaving] = useState(false);
@@ -90,7 +91,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
       setDate(new Date().toISOString().split('T')[0]);
       setAmount('');
       setCategoryId('');
-      setWalletId('');
+      setWalletId(lockedWalletId || '');
       setToWalletId('');
       setNote('');
       setObCounterparty('');
@@ -109,7 +110,7 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
       setPlInterest('');
       setPlTenor('3');
     }
-  }, [editMode, initialData, isOpen, defaultTab]);
+  }, [editMode, initialData, isOpen, defaultTab, lockedWalletId]);
 
   useEffect(() => {
     if (otherActivity === 'paylater' && !plAccountId && paylaterAccounts.length > 0) {
@@ -260,15 +261,24 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
     ...(features?.paylater ? [{ value: 'paylater' as OtherActivity, label: 'Penggunaan PayLater' }] : []),
   ];
 
+  const walletLocked = !!lockedWalletId && !editMode;
+
   const renderWalletSelect = (label: string) => (
     <div>
       <label className={labelClass}>{label}</label>
-      <select value={walletId} onChange={(e) => setWalletId(e.target.value)} className={`${inputClass} appearance-none`}>
-        <option value="" disabled>Pilih Dompet</option>
-        {wallets.map(w => (
-          <option key={w.id} value={w.id}>{w.name} — Rp {w.balance.toLocaleString('id-ID')}</option>
-        ))}
-      </select>
+      {walletLocked ? (
+        <div className={`${inputClass} bg-surface-container-low flex items-center justify-between gap-2`}>
+          <span className="font-semibold text-on-surface">{selectedWallet?.name || 'Dompet'}</span>
+          <span className="text-on-surface-variant">Rp {(selectedWallet?.balance || 0).toLocaleString('id-ID')}</span>
+        </div>
+      ) : (
+        <select value={walletId} onChange={(e) => setWalletId(e.target.value)} className={`${inputClass} appearance-none`}>
+          <option value="" disabled>Pilih Dompet</option>
+          {wallets.map(w => (
+            <option key={w.id} value={w.id}>{w.name} — Rp {w.balance.toLocaleString('id-ID')}</option>
+          ))}
+        </select>
+      )}
       {selectedWallet && (
         <p className="mt-1.5 text-[13px] text-[#b45309] bg-[#fef3c7] p-2 rounded flex items-center gap-1.5">
           <span className="material-symbols-outlined text-[14px]">account_balance_wallet</span>
@@ -378,16 +388,23 @@ const TransactionModal = ({ isOpen, onClose, defaultTab = 'expense', editMode = 
             <label className={labelClass}>
               {activeTab === 'income' ? 'Masuk ke Dompet' : activeTab === 'expense' ? 'Bayar dari Dompet' : 'Dari Dompet'}
             </label>
-            <select 
-              value={walletId}
-              onChange={(e) => setWalletId(e.target.value)}
-              className={`${inputClass} appearance-none`}
-            >
-              <option value="" disabled>Pilih Dompet</option>
-              {wallets.map(w => (
-                <option key={w.id} value={w.id}>{w.name} — Rp {w.balance.toLocaleString('id-ID')}</option>
-              ))}
-            </select>
+            {walletLocked ? (
+              <div className={`${inputClass} bg-surface-container-low flex items-center justify-between gap-2`}>
+                <span className="font-semibold text-on-surface">{selectedWallet?.name || 'Dompet'}</span>
+                <span className="text-on-surface-variant">Rp {(selectedWallet?.balance || 0).toLocaleString('id-ID')}</span>
+              </div>
+            ) : (
+              <select 
+                value={walletId}
+                onChange={(e) => setWalletId(e.target.value)}
+                className={`${inputClass} appearance-none`}
+              >
+                <option value="" disabled>Pilih Dompet</option>
+                {wallets.map(w => (
+                  <option key={w.id} value={w.id}>{w.name} — Rp {w.balance.toLocaleString('id-ID')}</option>
+                ))}
+              </select>
+            )}
             
             {activeTab === 'expense' && selectedWallet && (
               <p className="mt-1.5 text-[13px] text-[#b45309] bg-[#fef3c7] p-2 rounded flex items-center gap-1.5">

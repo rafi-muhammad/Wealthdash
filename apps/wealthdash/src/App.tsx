@@ -139,6 +139,7 @@ function App() {
         editMode={!!transactionEditData}
         initialData={transactionEditData}
         features={features}
+        lockedWalletId={activeTab === 'WalletDetail' && selectedWalletId ? selectedWalletId : undefined}
         onSaved={handleTransactionSaved}
       />
     </>
