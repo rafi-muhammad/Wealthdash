@@ -410,10 +410,27 @@ router.post('/:id/generate-period', (req, res) => {
         paidAmt = due;
       } else if (isSelfPayer && !member.is_self) {
         obId = generateId();
+        // Pengguna membayar penuh: porsi anggota lain ditalangi dari dompet,
+        // dicatat sebagai transaksi internal piutang (bukan pengeluaran).
+        let originTxId: string | null = null;
+        if (useWalletId && due > 0) {
+          originTxId = createLedgerTransaction({
+            date: dueDate,
+            type: 'expense',
+            amount: due,
+            walletId: useWalletId,
+            note: `Piutang langganan: ${sub.name} (${targetPeriod}) (${member.name})`,
+            categoryId: getSystemCategoryId(db, 'receivable_origin'),
+            flowKind: 'receivable_origin',
+            sourceType: 'receivable',
+            sourceId: obId,
+            requireBalance: true,
+          });
+        }
         db.prepare(`
-          INSERT INTO obligations (id, direction, source_type, source_id, counterparty, title, description, total_amount, paid_amount, date, due_date, status, wallet_id)
-          VALUES (?, 'receivable', 'subscription', ?, ?, ?, ?, ?, 0, ?, ?, 'unpaid', ?)
-        `).run(obId, pmId, member.name, `${sub.name} (${targetPeriod})`, sub.plan_name || null, due, dueDate, dueDate, useWalletId);
+          INSERT INTO obligations (id, direction, source_type, source_id, counterparty, title, description, total_amount, paid_amount, date, due_date, status, wallet_id, origin_tx_id)
+          VALUES (?, 'receivable', 'subscription', ?, ?, ?, ?, ?, 0, ?, ?, 'unpaid', ?, ?)
+        `).run(obId, pmId, member.name, `${sub.name} (${targetPeriod})`, sub.plan_name || null, due, dueDate, dueDate, useWalletId, originTxId);
       } else if (!isSelfPayer && member.is_self) {
         obId = generateId();
         db.prepare(`
@@ -495,6 +512,10 @@ router.put('/:id/periods/:periodId', (req, res) => {
         } else if (m.obligation_id) {
           db.prepare('UPDATE obligations SET total_amount = ?, due_date = ? WHERE id = ?').run(due, newDue, m.obligation_id);
           recomputeObligation(m.obligation_id);
+          const ob = db.prepare('SELECT origin_tx_id FROM obligations WHERE id = ?').get(m.obligation_id) as any;
+          if (ob?.origin_tx_id) {
+            db.prepare('UPDATE transactions SET amount = ?, date = ? WHERE id = ?').run(due, newDue, ob.origin_tx_id);
+          }
         }
       }
 
@@ -520,6 +541,7 @@ router.put('/:id/periods/:periodId', (req, res) => {
       if (period.expense_tx_id) {
         db.prepare('UPDATE transactions SET date = ? WHERE id = ?').run(newDue, period.expense_tx_id);
       }
+      db.prepare(`UPDATE transactions SET date = ? WHERE source_type = 'receivable' AND source_id IN (SELECT obligation_id FROM subscription_period_members WHERE period_id = ? AND obligation_id IS NOT NULL)`).run(newDue, period.id);
     }
   });
 
