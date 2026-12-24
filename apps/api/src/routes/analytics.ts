@@ -4,6 +4,12 @@ import { successResponse, errorResponse, currentPeriod } from '../utils/helpers.
 
 const router = Router();
 
+// Aturan pemasukan/pengeluaran yang konsisten di semua endpoint analitik:
+// - Pemasukan: bukan penerimaan piutang, bukan pokok deposito kembali, bukan saldo awal, bukan jual saham.
+// - Pengeluaran: bukan pembelian PayLater, bukan piutang internal, bukan beli saham.
+const incSql = (a = '') => `${a}type = 'income' AND COALESCE(${a}flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') AND LOWER(COALESCE(${a}note, '')) NOT LIKE 'saldo awal%' AND LOWER(COALESCE(${a}note, '')) NOT LIKE 'jual saham%'`;
+const expSql = (a = '') => `${a}type = 'expense' AND COALESCE(${a}flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') AND LOWER(COALESCE(${a}note, '')) NOT LIKE 'beli saham%'`;
+
 function localDateStr(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -214,11 +220,11 @@ router.get('/overview', (req, res) => {
   const totalBalance = { total: walletBalance.total + (activeDepositPrincipal?.total || 0) };
 
   // Dynamic income (pokok deposito yang kembali bukan pemasukan baru)
-  const incomeQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') ${whereSQL}`;
+  const incomeQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE ${incSql()} ${whereSQL}`;
   const monthlyIncome = db.prepare(incomeQuery).get(...params) as { total: number };
 
   // Dynamic expenses
-  const expenseQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') ${whereSQL}`;
+  const expenseQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE ${expSql()} ${whereSQL}`;
   const monthlyExpenses = db.prepare(expenseQuery).get(...params) as { total: number };
 
   // Previous month for trend calculation
@@ -227,11 +233,11 @@ router.get('/overview', (req, res) => {
   const prevPeriod = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
 
   const prevExpenses = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') AND date LIKE ? || '%'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE ${expSql()} AND date LIKE ? || '%'`
   ).get(prevPeriod) as { total: number };
 
   const prevIncome = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') AND date LIKE ? || '%'`
+    `SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE ${incSql()} AND date LIKE ? || '%'`
   ).get(prevPeriod) as { total: number };
 
   // Expense & savings limits from settings
@@ -353,8 +359,8 @@ router.get('/cashflow', (req, res) => {
   const groupExpr = grouping === 'day' ? 'date' : 'substr(date, 1, 7)';
   const rows = db.prepare(`
     SELECT ${groupExpr} as period,
-      COALESCE(SUM(CASE WHEN type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') THEN amount ELSE 0 END), 0) as income,
-      COALESCE(SUM(CASE WHEN type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') THEN amount ELSE 0 END), 0) as expense
+      COALESCE(SUM(CASE WHEN ${incSql()} THEN amount ELSE 0 END), 0) as income,
+      COALESCE(SUM(CASE WHEN ${expSql()} THEN amount ELSE 0 END), 0) as expense
     FROM transactions
     WHERE date >= ? AND date <= ?${filter.sql}
     GROUP BY ${groupExpr}
@@ -408,8 +414,7 @@ router.get('/category-trend', (req, res) => {
       SUM(t.amount) as total
     FROM transactions t
     LEFT JOIN categories c ON t.category_id = c.id
-    WHERE t.type = 'expense'
-      AND COALESCE(t.flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin')
+    WHERE ${expSql('t.')}
       AND t.date >= ? AND t.date <= ?${filter.sql}
     GROUP BY period, category
   `).all(queryStart, queryEnd, ...filter.params) as any[];
@@ -452,7 +457,7 @@ router.get('/category-trend', (req, res) => {
 router.get('/top-expenses', (req, res) => {
   const { wallet_id, category_id, date_from, date_to, period } = req.query;
 
-  let whereClauses: string[] = ["t.type = 'expense'", "COALESCE(t.flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin')"];
+  let whereClauses: string[] = [expSql('t.')];
   let params: any[] = [];
 
   if (category_id) {
@@ -554,8 +559,8 @@ router.get('/savings-rate', (req, res) => {
     )
     SELECT 
       ms.period,
-      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'income' AND COALESCE(flow_kind, '') NOT IN ('receivable_payment', 'deposit_principal_return') AND date LIKE ms.period || '%'), 0) as income,
-      COALESCE((SELECT SUM(amount) FROM transactions WHERE type = 'expense' AND COALESCE(flow_kind, '') NOT IN ('paylater_purchase', 'receivable_origin') AND date LIKE ms.period || '%'), 0) as expense
+      COALESCE((SELECT SUM(amount) FROM transactions WHERE ${incSql()} AND date LIKE ms.period || '%'), 0) as income,
+      COALESCE((SELECT SUM(amount) FROM transactions WHERE ${expSql()} AND date LIKE ms.period || '%'), 0) as expense
     FROM month_series ms
     ORDER BY ms.period ASC
   `).all(months);
